@@ -1,0 +1,61 @@
+// Liste fermée des opérations que la plateforme peut demander.
+import { send } from './connection.ts'
+import { createBackup, removeBackup, restoreBackup } from './runtime/backups.ts'
+import { removeProject, removeService, restartService, setServiceRunning } from './runtime/containers.ts'
+import { applyLimits, cancelDeploy, deploy, finishDeploy } from './runtime/deploy.ts'
+import { followLogs } from './runtime/logs.ts'
+import { openTerminal } from './runtime/terminal.ts'
+import { volumeUsage } from './runtime/volumes.ts'
+
+export type StreamInput = { data?: string; cols?: number; rows?: number }
+export type Stream = { input?: (data: StreamInput) => void; stop: () => void }
+type Context = { id: string; emit: (data: unknown) => void }
+
+const streams = new Map<string, Stream>()
+
+async function streamLogs(params: { serviceId: string }, { id, emit }: Context) {
+  const abort = new AbortController()
+  streams.set(id, { stop: () => abort.abort() })
+  try {
+    await followLogs(params, (line) => emit({ line }), abort.signal)
+  } finally {
+    streams.delete(id)
+  }
+}
+
+async function streamTerminal(params: Parameters<typeof openTerminal>[0], { id, emit }: Context) {
+  const { stream, closed } = await openTerminal(params, (data) => emit({ data }))
+  streams.set(id, stream)
+  emit({ ready: true })
+  await closed
+  streams.delete(id)
+}
+
+const operations: Record<string, (params: any, context: Context) => Promise<unknown>> = {
+  deploy: (params, { emit }) => deploy(params, emit),
+  cancel: async (params) => cancelDeploy(params.deploymentId),
+  finish: finishDeploy,
+  setRunning: setServiceRunning,
+  restart: restartService,
+  removeService,
+  removeProject,
+  applyLimits,
+  volumeUsage,
+  backup: createBackup,
+  restore: restoreBackup,
+  removeBackup,
+  logs: streamLogs,
+  terminal: streamTerminal,
+  stopStream: async (params) => streams.get(params.id)?.stop(),
+}
+
+export async function handle(id: string, method: string, params: any): Promise<unknown> {
+  const operation = Object.hasOwn(operations, method) ? operations[method] : undefined
+  if (!operation) throw new Error('Opération inconnue')
+  return operation(params, { id, emit: (data) => send({ t: 'event', id, data }) })
+}
+
+export const input = (id: string, data: unknown) => streams.get(id)?.input?.(data as StreamInput)
+export const stopAllStreams = () => {
+  for (const stream of streams.values()) stream.stop()
+}

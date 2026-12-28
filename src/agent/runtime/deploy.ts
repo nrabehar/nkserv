@@ -1,0 +1,129 @@
+import { type DeploySpec, type Limits, containerName } from '../../shared/types.ts'
+import { build } from '../build/builder.ts'
+import { dockerApi, ignoreMissing } from '../docker/client.ts'
+import { appCapFor, setUserCap } from './cgroups.ts'
+import { containerConfig, listContainers, removeContainer } from './containers.ts'
+import { waitHealthy } from './health.ts'
+import { pullLimited } from './images.ts'
+import { tailLogs } from './logs.ts'
+import { networkName } from './names.ts'
+import { attachProxy } from './proxy.ts'
+import { ensureVolume } from './volumes.ts'
+
+export const activeDeployments = new Map<string, AbortController>()
+
+export const cancelDeploy = (id: string) => activeDeployments.get(id)?.abort(new Error('Annulé'))
+
+export async function deploy(
+  spec: DeploySpec,
+  emit: (event: { log?: string; phase?: string }) => void,
+): Promise<{ imageMb: number }> {
+  if (activeDeployments.has(spec.deploymentId)) throw new Error('Déploiement déjà en cours')
+  const controller = new AbortController()
+  activeDeployments.set(spec.deploymentId, controller)
+  const log = (line: string) => emit({ log: line })
+  const limits = spec.limits
+  const created: string[] = []
+  const stopped: string[] = []
+  const extra = spec.units.reduce((a, u) => a + u.memoryMb, 0)
+  try {
+    let imageMb = 0
+    const ids = new Map<string, string>()
+    if (spec.build) {
+      emit({ phase: 'building' })
+      imageMb = await build(spec, spec.build, log, controller.signal)
+      ids.set(spec.build.tag, spec.build.tag)
+    }
+    emit({ phase: 'deploying' })
+    for (const unit of spec.units)
+      if (!ids.has(unit.image)) {
+        // Image déjà construite par nkserv (retour arrière) : locale, jamais téléchargée.
+        if (unit.image.startsWith('nkserv/')) {
+          const image = await dockerApi('GET', `/images/${unit.image}/json`).catch(() => {
+            throw new Error('Cette version n’est plus conservée')
+          })
+          ids.set(unit.image, image.Id)
+          imageMb = Math.ceil(image.Size / 1048576)
+          continue
+        }
+        const local = unit.curated ? await dockerApi('GET', `/images/${unit.image}/json`).catch(() => null) : null
+        const image = local
+          ? { id: local.Id as string, mb: Math.ceil(local.Size / 1048576) }
+          : await pullLimited(unit.image, limits.imageMb, log, controller.signal)
+        ids.set(unit.image, image.id)
+        imageMb += image.mb
+      }
+    controller.signal.throwIfAborted()
+    // Marge temporaire : l'ancienne et la nouvelle version coexistent pendant la bascule.
+    const parent = await setUserCap('apps', spec.userId, appCapFor(limits, extra))
+    const network = networkName(spec.projectId)
+    await dockerApi('POST', '/networks/create', {
+      Name: network,
+      Driver: 'bridge',
+      Labels: { 'nkserv.project': spec.projectId },
+    }).catch((error) => {
+      if (error.status !== 409) throw error
+    })
+    await attachProxy(network)
+
+    if (spec.units.some((u) => u.volumes.length))
+      for (const container of await listContainers(spec.serviceId, false)) {
+        log('[nkserv] Arrêt de l’ancienne version (volume partagé)')
+        await dockerApi('POST', `/containers/${container.Id}/stop?t=20`).catch(ignoreMissing)
+        stopped.push(container.Id)
+      }
+    for (const unit of spec.units) {
+      const labels = {
+        'nkserv.service': spec.serviceId,
+        'nkserv.user': spec.userId,
+        'nkserv.deployment': spec.deploymentId,
+        'nkserv.unit': unit.name,
+        'nkserv.memory': String(unit.memoryMb),
+      }
+      for (const volume of unit.volumes)
+        await ensureVolume(volume.id, volume.sizeMb, { 'nkserv.user': spec.userId, 'nkserv.service': spec.serviceId })
+      const name = containerName(spec.deploymentId, unit.name)
+      await dockerApi('DELETE', `/containers/${name}?force=1&v=1`).catch(ignoreMissing)
+      const { Id } = await dockerApi(
+        'POST',
+        `/containers/create?name=${name}`,
+        containerConfig(unit, ids.get(unit.image)!, network, parent, labels),
+      )
+      created.push(Id)
+      await dockerApi('POST', `/containers/${Id}/start`)
+      log(`[nkserv] « ${unit.name} » démarré (${unit.cpu} cœur, ${unit.memoryMb} Mo)`)
+    }
+    await waitHealthy(spec, created, log, controller.signal)
+    return { imageMb }
+  } catch (error) {
+    for (const id of created) {
+      const container = await dockerApi('GET', `/containers/${id}/json`).catch(() => null)
+      if (container?.State?.OOMKilled) log('[nkserv] Un conteneur a dépassé sa mémoire')
+      await tailLogs(id, 40, log).catch(() => {})
+      await dockerApi('DELETE', `/containers/${id}?force=1&v=1`).catch(() => {})
+    }
+    for (const id of stopped) await dockerApi('POST', `/containers/${id}/start`).catch(() => {})
+    if (spec.build) await dockerApi('DELETE', `/images/${spec.build.tag}`).catch(() => {})
+    await setUserCap('apps', spec.userId, appCapFor(limits)).catch(() => {})
+    throw controller.signal.aborted ? controller.signal.reason : error
+  } finally {
+    activeDeployments.delete(spec.deploymentId)
+  }
+}
+
+/** Retire les anciennes versions, une fois le trafic basculé, puis rétablit le plafond normal. */
+export async function finishDeploy(params: {
+  serviceId: string
+  userId: string
+  keep: string
+  limits: Limits
+  dropImages: string[]
+}) {
+  for (const container of await listContainers(params.serviceId))
+    if (container.Labels['nkserv.deployment'] !== params.keep) await removeContainer(container.Id)
+  await setUserCap('apps', params.userId, appCapFor(params.limits))
+  for (const tag of params.dropImages) if (tag.startsWith('nkserv/')) await dockerApi('DELETE', `/images/${tag}`).catch(() => {})
+}
+
+export const applyLimits = (params: { userId: string; limits: Limits }) =>
+  setUserCap('apps', params.userId, appCapFor(params.limits)).then(() => {})

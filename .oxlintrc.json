@@ -1,0 +1,15 @@
+{
+  "categories": { "correctness": "error", "suspicious": "warn" },
+  "plugins": ["typescript", "unicorn", "react", "import"],
+  "rules": {
+    "import/no-cycle": "error",
+    "eslint/no-unmodified-loop-condition": "off",
+    "import/no-named-as-default-member": "off",
+    "import/no-unassigned-import": "off",
+    "react/react-in-jsx-scope": "off",
+    "unicorn/prefer-add-event-listener": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "unicorn/no-array-sort": "off"
+  },
+  "ignorePatterns": ["web/dist", "data", "web/src/components/ui", "web/src/hooks/use-mobile.ts"]
+}

@@ -1,0 +1,17 @@
+# Base de développement dédiée à nkserv. N'écoute que sur ce poste.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: nkserv
+      POSTGRES_DB: nkserv
+      POSTGRES_PASSWORD: ${NKSERV_DB_PASSWORD:?lancer npm run setup}
+    ports: ["127.0.0.1:5444:5432"]
+    volumes: [pgdata:/var/lib/postgresql]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nkserv"]
+      interval: 2s
+      retries: 30
+volumes:
+  pgdata:

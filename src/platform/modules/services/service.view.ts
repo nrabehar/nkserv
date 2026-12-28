@@ -1,0 +1,40 @@
+import { type Row } from '../../core/database.ts'
+import { containersByServer, isServerOnline, latestSamples } from '../servers/agent-hub.ts'
+
+export function serviceView(service: Row, server?: string) {
+  const { composeEnc: _composeEnc, ...publicConfig } = service.config
+  const live = (containersByServer.get(server ?? '') ?? []).filter(
+    (x) => x.serviceId === service.id && x.deploymentId === service.current_deployment,
+  )
+  const now = live.map((x) => latestSamples.get(x.id)).filter((x) => !!x)
+  const state = service.busy
+    ? 'déploiement'
+    : !service.current_deployment
+      ? 'jamais déployé'
+      : service.desired === 'stopped'
+        ? 'arrêté'
+        : !isServerOnline(server ?? '')
+          ? 'serveur injoignable'
+          : live.length && live.every((x) => x.state === 'running')
+            ? 'en marche'
+            : live.some((x) => x.state === 'restarting' || x.restarts > 0)
+              ? 'redémarre en boucle'
+              : live.length
+                ? 'arrêté'
+                : 'inconnu'
+  return {
+    id: service.id,
+    projectId: service.project_id,
+    name: service.name,
+    kind: service.kind,
+    config: publicConfig,
+    cpu: Number(service.cpu),
+    memoryMb: service.memory_mb,
+    desired: service.desired,
+    autoDeploy: service.auto_deploy,
+    state,
+    currentDeployment: service.current_deployment,
+    units: live.map((x) => ({ unit: x.unit, state: x.state, restarts: x.restarts, oomKilled: x.oomKilled })),
+    now: { cpu: now.reduce((a, x) => a + x.cpu, 0), memoryMb: now.reduce((a, x) => a + x.memoryBytes, 0) / 1048576 },
+  }
+}

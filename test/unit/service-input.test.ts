@@ -1,0 +1,43 @@
+import './env.ts'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+const { parseServiceInput } = await import('../../src/platform/modules/services/service.input.ts')
+
+test('les réglages d’une image ne contiennent que ses propres champs', () => {
+  const input = parseServiceInput('image', { image: 'nginx:1.29', port: 80, cpu: 0.25, memoryMb: 64, masterKey: 'x' })
+  assert.deepEqual(JSON.parse(JSON.stringify(input)), {
+    config: { image: 'nginx:1.29', port: 80 },
+    cpu: 0.25,
+    memoryMb: 64,
+    volumes: [],
+  })
+})
+
+test('les réglages Git reçoivent des valeurs par défaut', () => {
+  const { config } = parseServiceInput('git', { url: 'https://github.com/a/b.git' })
+  assert.deepEqual(JSON.parse(JSON.stringify(config)), {
+    url: 'https://github.com/a/b.git',
+    branch: 'main',
+    root: '.',
+    mode: 'auto',
+    dockerfile: 'Dockerfile',
+    port: 3000,
+  })
+})
+
+test('une base reçoit un volume, une seule fois', () => {
+  const created = parseServiceInput('database', { engine: 'postgres', volumeSizeMb: 512 })
+  assert.deepEqual(created.config, { engine: 'postgres' })
+  assert.equal(created.volumes[0]?.sizeMb, 512)
+  const updated = parseServiceInput('database', {}, { config: created.config, cpu: 0.5, memory_mb: 256 })
+  assert.deepEqual(updated.volumes, [])
+})
+
+test('Compose : le fichier est chiffré et les ressources additionnées', () => {
+  const compose = 'services:\n  a:\n    image: nginx\n    mem_limit: 64m\n  b:\n    image: redis\n    mem_limit: 32m\n'
+  const { config, memoryMb } = parseServiceInput('compose', { compose })
+  assert.equal(memoryMb, 96)
+  assert.ok(config.composeEnc && !config.composeEnc.includes('nginx'))
+  assert.equal(parseServiceInput('compose', {}, { config }).memoryMb, 96)
+})

@@ -1,0 +1,44 @@
+{
+  "name": "nkserv",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.ts",
+    "db:up": "docker compose -p nkserv-dev --env-file .env -f compose.dev.yml up -d --wait",
+    "migrate": "node --env-file=.env scripts/migrate.ts",
+    "seed": "node --env-file=.env scripts/seed.ts",
+    "platform": "node --env-file=.env src/platform/main.ts",
+    "agent": "node --env-file=.env src/agent/main.ts",
+    "build:web": "npm run build -w web",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
+    "lint": "oxlint",
+    "format": "prettier --write src scripts test web",
+    "check": "npm run typecheck && npm run lint && prettier --check src scripts test web && npm test",
+    "test": "node --test \"test/unit/*.test.ts\"",
+    "test:e2e": "node --env-file=.env --test --test-concurrency=1 \"test/e2e/*.test.ts\"",
+    "dev:web": "npm run dev -w web"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/static": "^11.0.0",
+    "@fastify/websocket": "^11.3.8",
+    "fastify": "^5.12.10",
+    "pg": "^8.23.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
+    "oxlint": "^1.100.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2"
+  },
+  "workspaces": [
+    "web"
+  ]
+}
