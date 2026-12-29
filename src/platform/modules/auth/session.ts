@@ -1,12 +1,13 @@
-import { config } from '../../core/config.ts'
+import type { FastifyRequest } from 'fastify'
 import { sha256 } from '../../core/crypto.ts'
 import { queryOne } from '../../core/database.ts'
 
-export const SECURE_COOKIES = config.publicUrl.startsWith('https://')
+// Le même serveur répond en http par son adresse IP et en https par son domaine : le cookie suit la requête.
+export const isSecure = (req: FastifyRequest) => req.protocol === 'https'
+export const sessionCookie = (req: FastifyRequest) => (isSecure(req) ? '__Host-nkserv' : 'nkserv')
+export const readSession = (req: FastifyRequest): string | undefined => req.cookies[sessionCookie(req)]
 
-export const SESSION_COOKIE = SECURE_COOKIES ? '__Host-nkserv' : 'nkserv'
-
-export const USER_COLUMNS = 'u.*, p.limits, p.billed, p.name AS plan_name'
+export const USER_COLUMNS = 'u.*, p.limits, p.name AS plan_name, p.price::float AS plan_price'
 
 export const findSessionUser = (token: string) =>
   queryOne(

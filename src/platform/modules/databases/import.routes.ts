@@ -1,0 +1,57 @@
+import type { FastifyInstance } from 'fastify'
+import { queryOne } from '../../core/database.ts'
+import { type ApiRequest } from '../../core/http.ts'
+import { findOwned } from '../../core/ownership.ts'
+import { badRequest, parseInteger, parseString, UUID_TEXT } from '../../core/validation.ts'
+import { audit } from '../audit/audit.service.ts'
+import { askAgent } from '../servers/agent-hub.ts'
+import { getServerId } from '../services/service.helpers.ts'
+import { BACKUP_ENGINES, createBackup } from './backups.service.ts'
+
+const CHUNK_BYTES = 4 * 1048576
+
+/** L'import remplace des données : réservé au propriétaire. */
+export async function importRoutes(app: FastifyInstance) {
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: CHUNK_BYTES }, (_req, body, done) =>
+    done(null, body),
+  )
+
+  const database = async (id: string, userId: string) => {
+    const service = await findOwned('services', id, userId)
+    if (!BACKUP_ENGINES.includes(service.config.engine)) badRequest('Import non disponible pour ce moteur')
+    return service
+  }
+  const uploadId = (value: unknown) => (UUID_TEXT.test(String(value)) ? String(value) : badRequest('Envoi inconnu'))
+  // Chaque envoi reste propre à son service, même si l'identifiant est deviné.
+  const importKey = (serviceId: string, upload: string) => serviceId.slice(0, 18) + upload.slice(18)
+
+  app.put<ApiRequest>('/api/services/:id/import/:upload', async (req) => {
+    const service = await database(req.params.id, req.user.id)
+    const volume = await queryOne('SELECT size_mb FROM volumes WHERE service_id = $1', [service.id])
+    const chunk: unknown = req.body
+    if (!Buffer.isBuffer(chunk)) badRequest('Morceau de fichier attendu')
+    await askAgent(await getServerId(service), 'importChunk', {
+      importId: importKey(service.id, uploadId((req.params as { upload?: string }).upload)),
+      offset: parseInteger(Number((req.query as { offset?: string }).offset), 'Position', 0, Number.MAX_SAFE_INTEGER),
+      data: (chunk as Buffer).toString('base64'),
+      maxMb: volume!.size_mb,
+    })
+    return { ok: true }
+  })
+
+  app.post<ApiRequest>('/api/services/:id/import', async (req) => {
+    const service = await database(req.params.id, req.user.id)
+    const source = req.body?.upload
+      ? { importId: importKey(service.id, uploadId(req.body.upload)) }
+      : { url: parseString(req.body?.url, 'Adresse de la base', 500) }
+    // L'import remplace des données : une sauvegarde permet de revenir en arrière.
+    await createBackup(service)
+    await audit(req, 'base.importer', service.id)
+    await askAgent(await getServerId(service), 'importDatabase', {
+      serviceId: service.id,
+      engine: service.config.engine,
+      ...source,
+    })
+    return { ok: true }
+  })
+}

@@ -27,7 +27,9 @@ const refused: Record<string, string> = {
   périphériques: svc('devices: ["/dev/sda"]'),
   sécurité: svc('security_opt: ["seccomp=unconfined"]'),
   cgroup: svc('cgroup_parent: /'),
-  build: svc('build: .'),
+  'build hors du dépôt': svc('build: ../ailleurs'),
+  'build depuis une adresse': svc('build: https://exemple.org/depot.git'),
+  'build avec arguments': svc('build: { context: ., args: { A: b } }'),
   env_file: svc('env_file: /etc/passwd'),
   extends: svc('extends: { file: /x, service: y }'),
   provider: svc('provider: { type: x }'),
@@ -54,3 +56,18 @@ for (const [n, y] of Object.entries(refused))
       () => p(y),
       (e: any) => e.status === 400,
     ))
+
+test('build : dossier et Dockerfile à l’intérieur du dépôt, sans image', () => {
+  const units = parseCompose(
+    'services:\n  a:\n    build: ./api/\n  b:\n    build: { context: web, dockerfile: Dockerfile.prod }\n  c:\n    image: redis\n',
+    { cpu: 1, memoryMb: 64 },
+  )
+  assert.deepEqual(
+    units.map((unit) => [unit.image, unit.build]),
+    [
+      ['', { context: 'api', dockerfile: 'Dockerfile' }],
+      ['', { context: 'web', dockerfile: 'Dockerfile.prod' }],
+      ['redis', undefined],
+    ],
+  )
+})

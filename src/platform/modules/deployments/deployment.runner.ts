@@ -2,8 +2,9 @@ import { EventEmitter } from 'node:events'
 import { type DeploySpec } from '../../../shared/types.ts'
 import { config } from '../../core/config.ts'
 import { decrypt } from '../../core/crypto.ts'
-import { pool, queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
-import { recordUsage } from '../billing/metering.service.ts'
+import { queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
+import { recordUsage } from '../billing/usage.ts'
+import { repositoryToken } from '../git/connections.service.ts'
 import { assertPublicGitUrl } from '../git/git-url.ts'
 import { notify } from '../notifications/notifications.service.ts'
 import { getUsage, mergeLimits } from '../quotas/quotas.service.ts'
@@ -45,36 +46,65 @@ export async function runDeployment(deployment: Row) {
   const every = setInterval(flush, 500)
   const started = Date.now()
   let ended = 0
+  // Temps passé à télécharger les images de base, retiré des minutes de build.
+  let pullStarted = 0
+  let pulled = 0
   try {
     const service = (await queryOne('SELECT * FROM services WHERE id = $1', [deployment.service_id]))!
     const limits = mergeLimits(deployment)
+    log(`[nkserv] Initialisation du déploiement de « ${service.name} »`)
     const plan: DeploymentPlan = JSON.parse(decrypt(deployment.snapshot.enc))
     const env = service.env_enc ? JSON.parse(decrypt(service.env_enc)) : {}
+    const project = await queryOne('SELECT env_enc FROM projects WHERE id = $1', [service.project_id])
+    const environment = await queryOne('SELECT env_enc FROM environments WHERE id = $1', [service.environment_id])
+    // L'environnement remplace le projet ; le service remplace les deux.
+    const shared: Record<string, string> = Object.assign(
+      {},
+      ...(service.kind === 'database' ? [] : [project, environment]).map((source) =>
+        source?.env_enc ? JSON.parse(decrypt(source.env_enc)) : {},
+      ),
+    )
     const usage = await getUsage(deployment.user_id)
-    const token = service.git_token_enc ? decrypt(service.git_token_enc) : undefined
+    const token = await repositoryToken(service)
     if (token) secrets.push(token)
-    for (const volume of Object.values(env) as string[]) if (volume.length >= 8) secrets.push(volume)
+    for (const volume of [...Object.values(env), ...Object.values(shared)] as string[])
+      if (volume.length >= 8) secrets.push(volume)
+    const registries = (
+      await queryMany('SELECT server, username, password_enc FROM registries WHERE user_id = $1', [deployment.user_id])
+    ).map((row) => ({ server: row.server, username: row.username, password: decrypt(row.password_enc) }))
+    secrets.push(...registries.map((registry) => registry.password))
     limits.imageMb = Math.max(1, Math.min(limits.imageMb, limits.diskMb - usage.disk_mb))
-    if (plan.build && !config.allowPrivateGit) await assertPublicGitUrl(plan.build.url)
+    if (plan.builds && !config.allowPrivateGit) await assertPublicGitUrl(plan.builds[0]!.url)
     const spec: DeploySpec = {
       deploymentId: deployment.id,
       serviceId: service.id,
       userId: deployment.user_id,
-      projectId: service.project_id,
+      networkId: service.environment_id,
       limits,
       web: plan.web,
+      registries,
       units: plan.units.map((unit) => ({
         ...unit,
         env: {
-          ...(plan.web?.unit === unit.name && service.kind !== 'compose' ? { PORT: String(plan.web.port) } : {}),
+          ...(plan.web?.unit === (unit.alias ?? unit.name) && service.kind !== 'compose' ? { PORT: String(plan.web.port) } : {}),
+          // Les variables partagées, que le service peut remplacer.
+          ...shared,
           ...plan.composeEnv?.[unit.name],
           ...env,
         },
       })),
-      build: plan.build ? { ...plan.build, token } : undefined,
+      release: service.release_command ?? undefined,
+      builds: plan.builds?.map((build) => ({ ...build, token, env: { ...shared, ...env } })),
     }
+    for (const unit of spec.units)
+      log(`[nkserv] « ${unit.name} » : ${unit.cpu.toLocaleString('fr-FR')} cœur, ${unit.memoryMb} Mo`)
     const result = await callAgent<{ imageMb: number }>(deployment.server_id, 'deploy', spec, (event) => {
       if (event.log) log(event.log)
+      if (event.phase === 'pulling') pullStarted = Date.now()
+      if (event.phase === 'building' && pullStarted) {
+        pulled += Date.now() - pullStarted
+        pullStarted = 0
+      }
       if (event.phase === 'deploying' && deployment.needs_build) {
         ended = Date.now()
         void queryMany("UPDATE deployments SET status = 'deploying' WHERE id = $1 AND status = 'building'", [deployment.id])
@@ -88,7 +118,7 @@ export async function runDeployment(deployment: Row) {
       )
       await db.query('UPDATE services SET current_deployment = $2 WHERE id = $1', [service.id, deployment.id])
     })
-    log('[nkserv] En ligne')
+    log(`[nkserv] En ligne ✓ déploiement terminé en ${Math.round((Date.now() - started) / 1000)} s`)
     setTimeout(() => void retirePrevious(service, deployment).catch((e) => console.error('retrait :', e.message)), 6000) // le temps que le proxy bascule
   } catch (error) {
     const lost = error instanceof AgentLost
@@ -116,11 +146,11 @@ export async function runDeployment(deployment: Row) {
     await chain
     if (deployment.needs_build)
       await recordUsage(
-        pool,
         deployment.user_id,
         deployment.service_id,
         'build_minutes',
-        ((ended || Date.now()) - started) / 60000,
+        // Un téléchargement interrompu est retiré lui aussi.
+        ((ended || Date.now()) - started - pulled - (pullStarted ? Date.now() - pullStarted : 0)) / 60000,
       )
     deploymentLogBus.emit(deployment.id, '\u0000end')
   }
@@ -131,10 +161,13 @@ export async function retirePrevious(service: Row, deployment: Row) {
   const cur = await queryOne('SELECT current_deployment FROM services WHERE id = $1', [service.id])
   if (cur?.current_deployment !== deployment.id) return
   const kept = await queryMany(
-    "SELECT id, snapshot->>'image' AS image FROM deployments WHERE service_id = $1 AND image_kept ORDER BY finished_at DESC",
+    "SELECT id, snapshot->>'image' AS image, snapshot->'extra' AS extra FROM deployments WHERE service_id = $1 AND image_kept ORDER BY finished_at DESC",
     [service.id],
   )
-  const keepImages = [...new Set(kept.map((k) => k.image))].slice(0, service.kind === 'git' ? KEEP_IMAGES : 1)
+  const keepImages = [...new Set(kept.map((k) => k.image))].slice(
+    0,
+    service.kind === 'git' || kept[0]?.image.startsWith('nkserv/') ? KEEP_IMAGES : 1,
+  )
   const drop = kept.filter((k) => !keepImages.includes(k.image))
   const dup = kept.filter((k, i) => kept.findIndex((x) => x.image === k.image) !== i)
   await askAgent(deployment.server_id, 'finish', {
@@ -142,7 +175,7 @@ export async function retirePrevious(service: Row, deployment: Row) {
     userId: deployment.user_id,
     keep: deployment.id,
     limits: mergeLimits(deployment),
-    dropImages: [...new Set(drop.map((x) => x.image))],
+    dropImages: [...new Set(drop.flatMap((x) => [x.image, ...(x.extra ?? [])]))],
   })
   await queryMany('UPDATE deployments SET image_kept = false WHERE id = ANY($1)', [[...drop, ...dup].map((x) => x.id)])
 }

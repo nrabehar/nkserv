@@ -4,7 +4,9 @@ import { HttpError } from '../../core/errors.ts'
 import { assertAccountActive, assertServiceFits, getUsage, lockUser } from '../quotas/quotas.service.ts'
 import { askAgent } from '../servers/agent-hub.ts'
 import { type DeploymentPlan, planDeployment } from './deployment.planner.ts'
+import { replicate } from './replicate.ts'
 import { wakeQueue } from './deployment.queue.ts'
+import { isConfigured } from '../services/service.input.ts'
 
 export async function enqueueDeployment(
   service: Row,
@@ -15,6 +17,8 @@ export async function enqueueDeployment(
   const run = async (db: Db) => {
     const { user, limits } = await lockUser(service.user_id, db)
     assertAccountActive(user)
+    if (!options.from && !isConfigured(service.kind, service.config))
+      throw new HttpError(409, 'Indiquez d’abord la source du service : dépôt, image ou fichier Compose')
     const usage = await getUsage(user.id, db)
     if (usage.disk_mb > limits.diskMb)
       throw new HttpError(409, `Quota de disque dépassé : ${usage.disk_mb} Mo sur ${limits.diskMb} Mo`)
@@ -30,7 +34,7 @@ export async function enqueueDeployment(
     if (queued >= limits.queuedDeployments)
       throw new HttpError(429, `File pleine : ${limits.queuedDeployments} déploiements en attente au maximum`)
     await assertServiceFits(db, user, limits, {
-      memoryMb: service.memory_mb,
+      memoryMb: service.memory_mb * service.replicas,
       cpu: Number(service.cpu),
       volumesMb: 0,
       isNew: false,
@@ -42,13 +46,14 @@ export async function enqueueDeployment(
     let plan: DeploymentPlan
     if (options.from) {
       plan = JSON.parse(decrypt(options.from.snapshot.enc))
-      delete plan.build
+      delete plan.builds
     } else {
       plan = planDeployment(service, await queryMany('SELECT * FROM volumes WHERE service_id = $1', [service.id], db), id)
-      if (plan.build && options.ref) plan.build.ref = options.ref
+      if (options.ref) for (const build of plan.builds ?? []) build.ref = options.ref
     }
-    if (plan.build && usage.build_minutes >= limits.buildMinutes)
-      throw new HttpError(409, `Quota de build du mois épuisé (${limits.buildMinutes} minutes)`)
+    if (service.kind === 'git' || service.kind === 'image') plan = replicate(plan, service.replicas)
+    // Les images construites par nkserv, à conserver puis supprimer ensemble. La première identifie la version.
+    const built = plan.units.map((unit) => unit.image).filter((image) => image.startsWith('nkserv/'))
     const deployment = await queryOne(
       `INSERT INTO deployments(id, service_id, user_id, server_id, trigger, git_ref, needs_build, snapshot) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
       [
@@ -57,13 +62,18 @@ export async function enqueueDeployment(
         user.id,
         project.server_id,
         trigger,
-        plan.build?.ref ?? options.from?.git_ref ?? null,
-        !!plan.build,
-        JSON.stringify({ enc: encrypt(JSON.stringify(plan)), web: plan.web ?? null, image: plan.units[0]!.image }),
+        plan.builds?.[0]!.ref ?? options.from?.git_ref ?? null,
+        !!plan.builds,
+        JSON.stringify({
+          enc: encrypt(JSON.stringify(plan)),
+          web: plan.web ?? null,
+          image: built[0] ?? plan.units[0]!.image,
+          extra: built.slice(1),
+        }),
       ],
       db,
     )
-    await db.query("UPDATE services SET desired = 'running' WHERE id = $1", [service.id])
+    await db.query("UPDATE services SET desired = 'running', asleep = false, last_activity = now() WHERE id = $1", [service.id])
     return deployment!
   }
   const deployment = outerTransaction ? await run(outerTransaction) : await transaction(run)

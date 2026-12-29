@@ -1,35 +1,52 @@
 import { History } from 'lucide-react'
 import type { AuditEntry } from '@/api/types'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatDate } from '@/lib/format'
 import { ACTION_LABELS } from '@/lib/labels'
-import { EmptyState } from './EmptyState.tsx'
+import { byText, choicesOf, type Column, ListView } from './ListView.tsx'
 
-export function AuditList({ entries }: { entries: AuditEntry[] }) {
-  if (!entries.length) return <EmptyState icon={History} title="Aucune activité" />
+const action = (entry: AuditEntry) => ACTION_LABELS[entry.action] ?? entry.action
+
+export function AuditList({ entries, compact }: { entries: AuditEntry[]; compact?: boolean }) {
   const showsEmail = entries.some((entry) => entry.email !== undefined)
+  const email: Column<AuditEntry> = { header: 'Utilisateur', sort: byText((e) => e.email ?? ''), cell: (e) => e.email }
   return (
-    <div className="max-h-[32rem] overflow-auto">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Action</TableHead>
-            {showsEmail && <TableHead>Utilisateur</TableHead>}
-            <TableHead>Adresse IP</TableHead>
-            <TableHead className="text-right">Date</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {entries.map((entry) => (
-            <TableRow key={entry.id}>
-              <TableCell className="font-medium">{ACTION_LABELS[entry.action] ?? entry.action}</TableCell>
-              {showsEmail && <TableCell>{entry.email}</TableCell>}
-              <TableCell className="text-muted-foreground font-mono text-xs">{entry.ip}</TableCell>
-              <TableCell className="text-muted-foreground text-right">{formatDate(entry.at)}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <ListView
+      compact={compact}
+      items={entries}
+      itemKey={(entry) => String(entry.id)}
+      search={(entry) => `${action(entry)} ${entry.email ?? ''} ${entry.ip ?? ''}`}
+      empty={{ icon: History, title: 'Aucune activité' }}
+      filters={[
+        {
+          label: 'Action',
+          options: choicesOf(
+            entries,
+            (entry) => entry.action,
+            (value) => ACTION_LABELS[value] ?? value,
+          ),
+          match: (entry, value) => entry.action === value,
+        },
+        ...(showsEmail
+          ? [
+              {
+                label: 'Utilisateur',
+                options: choicesOf(entries, (entry) => entry.email ?? ''),
+                match: (entry: AuditEntry, value: string) => entry.email === value,
+              },
+            ]
+          : []),
+      ]}
+      columns={[
+        { header: 'Action', sort: byText(action), className: 'font-medium', cell: action },
+        ...(showsEmail ? [email] : []),
+        { header: 'Adresse IP', className: 'text-muted-foreground font-mono text-xs', cell: (entry) => entry.ip },
+        {
+          header: 'Date',
+          className: 'text-muted-foreground text-right',
+          sort: byText((entry) => entry.at),
+          cell: (entry) => formatDate(entry.at),
+        },
+      ]}
+    />
   )
 }

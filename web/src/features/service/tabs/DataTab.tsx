@@ -1,33 +1,37 @@
-import { DatabaseBackup, HardDrive, RotateCcw, Trash2 } from 'lucide-react'
+import { DatabaseBackup, Download, HardDrive, RotateCcw, Trash2 } from 'lucide-react'
 import { api } from '@/api/client'
 import type { Backup } from '@/api/types'
 import { confirm } from '@/components/common/confirm'
+import { DialogButton } from '@/components/common/DialogButton'
 import { EmptyState } from '@/components/common/EmptyState'
+import { byNumber, byText, ListView } from '@/components/common/ListView'
+import { ImportPanel } from '../ImportPanel.tsx'
+import { BackupSchedule } from '../BackupSchedule.tsx'
 import { Panel } from '@/components/common/Panel'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { Button } from '@/components/ui/button'
-import { Progress } from '@/components/ui/progress'
 import { runAction } from '@/lib/feedback'
 import { formatDate, formatMb } from '@/lib/format'
 import type { TabProps } from '../ServicePage.tsx'
 
+const dumps = (service: TabProps['service']) => ['postgres', 'mysql', 'mariadb', 'mongodb'].includes(service.config.engine ?? '')
+
 export function DataTab({ service, reload }: TabProps) {
   return (
-    <div className="space-y-4">
+    <div className="flex flex-1 flex-col gap-4">
       <Panel title="Volumes" description="Les dossiers conservés d'un déploiement à l'autre.">
         {service.volumes.length ? (
-          <ul className="grid gap-5">
+          <ul className="grid gap-3">
             {service.volumes.map((volume) => (
-              <li key={volume.id} className="grid gap-2">
-                <div className="flex flex-wrap justify-between gap-2 text-sm">
+              <li key={volume.id}>
+                <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
                   <span>
-                    {volume.name} <code className="text-muted-foreground font-mono text-xs">{volume.path}</code>
+                    {volume.name} <span className="text-muted-foreground font-mono text-xs">{volume.path}</span>
                   </span>
-                  <span className="text-muted-foreground font-mono text-xs tabular-nums">
-                    {formatMb(volume.usedMb)} sur {formatMb(volume.sizeMb)}
+                  <span className="tabular-nums">
+                    {formatMb(volume.usedMb)} <span className="text-muted-foreground">sur {formatMb(volume.sizeMb)}</span>
                   </span>
                 </div>
-                <Progress value={Math.min(100, (volume.usedMb / volume.sizeMb) * 100)} aria-label={`Volume ${volume.name}`} />
               </li>
             ))}
           </ul>
@@ -39,12 +43,14 @@ export function DataTab({ service, reload }: TabProps) {
           />
         )}
       </Panel>
-      {service.config.engine === 'postgres' && <Backups serviceId={service.id} backups={service.backups} reload={reload} />}
+      {(dumps(service) || !!service.volumes.length) && <Backups service={service} reload={reload} />}
     </div>
   )
 }
 
-function Backups({ serviceId, backups, reload }: { serviceId: string; backups: Backup[]; reload: () => Promise<void> }) {
+function Backups({ service, reload }: Pick<TabProps, 'service' | 'reload'>) {
+  const { id: serviceId, backups } = service
+  const owner = service.access === 'owner'
   const act = async (action: () => Promise<unknown>, success: string) => {
     await runAction(action, success)
     await reload()
@@ -58,6 +64,11 @@ function Backups({ serviceId, backups, reload }: { serviceId: string; backups: B
     })
     if (accepted) await act(() => api.post(`/backups/${backup.id}/restore`), 'Base restaurée')
   }
+  const download = (backup: Backup) =>
+    runAction(async () => {
+      const { url } = await api.get<{ url: string }>(`/backups/${backup.id}/download`)
+      window.location.assign(url)
+    })
   const remove = async (backup: Backup) => {
     const accepted = await confirm({
       title: 'Supprimer cette sauvegarde ?',
@@ -67,39 +78,111 @@ function Backups({ serviceId, backups, reload }: { serviceId: string; backups: B
     })
     if (accepted) await act(() => api.delete(`/backups/${backup.id}`), 'Sauvegarde supprimée')
   }
-  return (
-    <Panel
-      title="Sauvegardes"
-      description="Gardées sur le même serveur que la base. Elles ne protègent pas d'une panne de disque."
-      action={
-        <Button size="sm" onClick={() => act(() => api.post(`/services/${serviceId}/backups`), 'Sauvegarde terminée')}>
+  const volumeName = (backup: Backup) => service.volumes.find((volume) => volume.id === backup.volumeId)?.name ?? ''
+  const actions = (
+    <>
+      {dumps(service) && owner && (
+        <DialogButton label="Importer" title="Importer une base" size="default">
+          <ImportPanel service={service} reload={reload} />
+        </DialogButton>
+      )}
+      {owner && (
+        <DialogButton label="Programmer" title="Sauvegarde automatique" size="default">
+          <BackupSchedule service={service} reload={reload} />
+        </DialogButton>
+      )}
+      {dumps(service) && service.access !== 'viewer' && (
+        <Button onClick={() => act(() => api.post(`/services/${serviceId}/backups`), 'Sauvegarde terminée')}>
           <DatabaseBackup /> Sauvegarder
         </Button>
-      }
-    >
-      <ul className="divide-y">
-        {backups.map((backup) => (
-          <li key={backup.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
-            <span>{formatDate(backup.createdAt)}</span>
-            {backup.status === 'done' && (
-              <span className="text-muted-foreground font-mono text-xs">{formatMb(backup.sizeMb)}</span>
-            )}
-            {backup.status === 'running' && <StatusBadge status="deploying" />}
-            {backup.status === 'failed' && <span className="text-destructive text-xs">Échec : {backup.error}</span>}
-            <div className="ml-auto flex gap-1">
-              {backup.status === 'done' && (
-                <Button variant="outline" size="sm" onClick={() => restore(backup)}>
-                  <RotateCcw /> Restaurer
-                </Button>
-              )}
-              <Button variant="ghost" size="icon-sm" aria-label="Supprimer la sauvegarde" onClick={() => remove(backup)}>
-                <Trash2 />
-              </Button>
-            </div>
-          </li>
+      )}
+      {!dumps(service) &&
+        owner &&
+        service.volumes.map((volume) => (
+          <Button key={volume.id} onClick={() => act(() => api.post(`/volumes/${volume.id}/backups`), 'Sauvegarde terminée')}>
+            <DatabaseBackup /> Sauvegarder {volume.name}
+          </Button>
         ))}
-        {!backups.length && <li className="text-muted-foreground py-4 text-sm">Aucune sauvegarde.</li>}
-      </ul>
-    </Panel>
+    </>
+  )
+  return (
+    <>
+      <h2 className="text-sm font-medium">Sauvegardes</h2>
+      {!dumps(service) && (
+        <p className="text-muted-foreground text-sm">Arrêtez le service avant si ses fichiers changent sans cesse.</p>
+      )}
+      <ListView
+        items={backups}
+        itemKey={(backup) => backup.id}
+        search={(backup) => `${formatDate(backup.createdAt)} ${volumeName(backup)}`}
+        empty={{ icon: DatabaseBackup, title: 'Aucune sauvegarde' }}
+        actions={actions}
+        filters={[
+          {
+            label: 'Résultat',
+            options: [
+              { value: 'done', label: 'Réussies' },
+              { value: 'running', label: 'En cours' },
+              { value: 'failed', label: 'Échecs' },
+            ],
+            match: (backup, value) => backup.status === value,
+          },
+        ]}
+        columns={[
+          {
+            header: 'Date',
+            sort: byText((backup) => backup.createdAt),
+            cell: (backup) => formatDate(backup.createdAt),
+          },
+          { header: 'Volume', className: 'text-muted-foreground', cell: volumeName },
+          {
+            header: 'Taille',
+            className: 'font-mono text-xs',
+            sort: byNumber((backup) => backup.sizeMb),
+            cell: (backup) => backup.status === 'done' && formatMb(backup.sizeMb),
+          },
+          {
+            header: 'Résultat',
+            className: 'text-xs',
+            cell: (backup) => (
+              <>
+                <StatusBadge status={backup.status === 'running' ? 'deploying' : backup.status} />
+                {backup.status === 'failed' && <span className="text-destructive block">{backup.error}</span>}
+                {backup.offsite && <span className="text-muted-foreground block">Copie externe faite</span>}
+                {backup.offsiteError && <span className="text-destructive block">Copie externe : {backup.offsiteError}</span>}
+              </>
+            ),
+          },
+          {
+            header: 'Actions',
+            className: 'text-right',
+            cell: (backup) => (
+              <span className="inline-flex gap-1">
+                {owner && backup.offsite && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Télécharger la copie externe"
+                    onClick={() => download(backup)}
+                  >
+                    <Download />
+                  </Button>
+                )}
+                {owner && backup.status === 'done' && (
+                  <Button variant="outline" size="sm" onClick={() => restore(backup)}>
+                    <RotateCcw /> Restaurer
+                  </Button>
+                )}
+                {owner && (
+                  <Button variant="ghost" size="icon-sm" aria-label="Supprimer la sauvegarde" onClick={() => remove(backup)}>
+                    <Trash2 />
+                  </Button>
+                )}
+              </span>
+            ),
+          },
+        ]}
+      />
+    </>
   )
 }

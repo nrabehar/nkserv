@@ -1,29 +1,42 @@
 import type { AuditEntry, Me } from '@/api/types'
 import { AuditList } from '@/components/common/AuditList'
 import { PageHeader } from '@/components/common/PageHeader'
-import { Panel } from '@/components/common/Panel'
+import { Row, SettingList, SettingRow } from '@/components/common/SettingRow'
 import { useResource } from '@/hooks/useResource'
 import { AppearancePanel } from './AppearancePanel.tsx'
 import { PasswordPanel } from './PasswordPanel.tsx'
-import { TokensPanel } from './TokensPanel.tsx'
+import { SessionsPanel } from './SessionsPanel.tsx'
 import { TwoFactorPanel } from './TwoFactorPanel.tsx'
 
 export function AccountPage({ me, onChange }: { me: Me; onChange: () => void }) {
   const { data: activity } = useResource<AuditEntry[]>('/audit')
+  const { data: sessions } = useResource<unknown[]>('/sessions')
   return (
     <>
       <PageHeader title="Compte" description={`${me.email}, offre ${me.plan}`} />
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <PasswordPanel />
-        <div className="grid gap-4">
+      <SettingList>
+        <SettingRow title="Mot de passe" summary="Le changer ferme vos autres sessions">
+          <PasswordPanel />
+        </SettingRow>
+        <SettingRow title="Double authentification" summary={me.totp ? 'Activée' : 'Désactivée'}>
           <TwoFactorPanel enabled={me.totp} onChange={onChange} />
+        </SettingRow>
+        <SettingRow
+          title="Appareils connectés"
+          summary={
+            sessions && `${sessions.length} session${sessions.length > 1 ? 's' : ''} ouverte${sessions.length > 1 ? 's' : ''}`
+          }
+          action="Voir"
+        >
+          <SessionsPanel />
+        </SettingRow>
+        <SettingRow title="Activité" summary="Les dernières actions sur votre compte" action="Voir">
+          <AuditList compact entries={activity ?? []} />
+        </SettingRow>
+        <Row title="Apparence">
           <AppearancePanel />
-        </div>
-      </div>
-      <TokensPanel />
-      <Panel title="Activité" description="Les dernières actions sur votre compte.">
-        <AuditList entries={activity ?? []} />
-      </Panel>
+        </Row>
+      </SettingList>
     </>
   )
 }

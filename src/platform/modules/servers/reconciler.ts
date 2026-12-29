@@ -1,6 +1,20 @@
-import { queryMany, queryOne } from '../../core/database.ts'
+import { queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
+import { wakeQueue } from '../deployments/deployment.queue.ts'
 import { enqueueDeployment } from '../deployments/deployment.service.ts'
+import { lockUser } from '../quotas/quotas.service.ts'
 import { askAgent, containersByServer } from './agent-hub.ts'
+
+/** Relance la version en service, sauf si elle a été arrêtée ou supprimée depuis le relevé. */
+async function redeploy(seen: Row) {
+  await transaction(async (db) => {
+    await lockUser(seen.user_id, db)
+    const service = await queryOne("SELECT * FROM services WHERE id = $1 AND desired = 'running' FOR UPDATE", [seen.id], db)
+    if (!service) return
+    const from = await queryOne('SELECT * FROM deployments WHERE id = $1', [service.current_deployment], db)
+    await enqueueDeployment(service, 'reprise', { from }, db)
+  })
+  wakeQueue()
+}
 
 /** Rapproche l'état voulu de l'état réel, à chaque relevé d'un serveur. */
 export const recentActions = new Map<string, number>()
@@ -20,15 +34,10 @@ export async function reconcileServer(serverId: string) {
   for (const service of want) {
     if (service.busy || !service.current_deployment) continue
     const mine = real.filter((c) => c.deploymentId === service.current_deployment)
-    const shouldRun = service.desired === 'running' && service.user_status === 'active'
+    const shouldRun = service.desired === 'running' && !service.asleep && service.user_status === 'active'
     if (!shouldRun && real.some((c) => c.serviceId === service.id && c.state !== 'exited'))
       await act(`stop:${service.id}`, () => askAgent(serverId, 'setRunning', { serviceId: service.id, run: false }))
-    else if (shouldRun && !mine.length)
-      await act(`absent:${service.id}`, async () =>
-        enqueueDeployment(service, 'reprise', {
-          from: await queryOne('SELECT * FROM deployments WHERE id = $1', [service.current_deployment]),
-        }),
-      )
+    else if (shouldRun && !mine.length) await act(`absent:${service.id}`, () => redeploy(service))
     else if (shouldRun && mine.some((c) => c.state === 'exited' || c.state === 'created'))
       await act(`start:${service.id}`, () => askAgent(serverId, 'setRunning', { serviceId: service.id, run: true }))
   }

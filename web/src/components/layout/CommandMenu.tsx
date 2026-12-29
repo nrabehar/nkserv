@@ -1,6 +1,6 @@
-import { Box, CreditCard, LayoutGrid, Plus, Search, Settings } from 'lucide-react'
+import { Box, LayoutGrid, Plus, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { Project } from '@/api/types'
+import type { Me, Project } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import {
   Command,
@@ -11,11 +11,13 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command'
+import { createService } from '@/features/new-service/create-service'
 import { navigate } from '@/hooks/useRoute'
 import { useResource } from '@/hooks/useResource'
+import { navigation } from './navigation.ts'
 
 /** Aller à n'importe quel service ou page au clavier. */
-export function CommandMenu() {
+export function CommandMenu({ role }: { role: Me['role'] }) {
   const [open, setOpen] = useState(false)
   const { data: projects } = useResource<Project[]>('/projects')
   useEffect(() => {
@@ -48,6 +50,13 @@ export function CommandMenu() {
           <CommandInput placeholder="Service, projet ou page" />
           <CommandList>
             <CommandEmpty>Aucun résultat.</CommandEmpty>
+            <CommandGroup heading="Projets">
+              {projects?.map((project) => (
+                <CommandItem key={project.id} value={`${project.name} ${project.id}`} onSelect={() => go('projet', project.id)}>
+                  <LayoutGrid /> {project.name}
+                </CommandItem>
+              ))}
+            </CommandGroup>
             <CommandGroup heading="Services">
               {projects?.flatMap((project) =>
                 project.services.map((service) => (
@@ -56,24 +65,39 @@ export function CommandMenu() {
                     value={`${project.name} ${service.name} ${service.id}`}
                     onSelect={() => go('service', service.id)}
                   >
-                    <Box /> {service.name} <span className="text-muted-foreground">{project.name}</span>
+                    <Box /> {service.name}{' '}
+                    <span className="text-muted-foreground">
+                      {project.name}, {project.environments.find((e) => e.id === service.environmentId)?.name}
+                    </span>
                   </CommandItem>
                 )),
               )}
             </CommandGroup>
             <CommandGroup heading="Aller à">
-              <CommandItem onSelect={() => go('nouveau')}>
-                <Plus /> Nouveau service
-              </CommandItem>
-              <CommandItem onSelect={() => go()}>
-                <LayoutGrid /> Projets
-              </CommandItem>
-              <CommandItem onSelect={() => go('facturation')}>
-                <CreditCard /> Facturation
-              </CommandItem>
-              <CommandItem onSelect={() => go('compte')}>
-                <Settings /> Compte
-              </CommandItem>
+              {(
+                [
+                  ['application', 'Créer une application'],
+                  ['database', 'Créer une base de données'],
+                  ['template', 'Créer depuis un modèle'],
+                ] as const
+              ).map(([type, label]) => (
+                <CommandItem
+                  key={type}
+                  onSelect={() => {
+                    setOpen(false)
+                    createService({ type })
+                  }}
+                >
+                  <Plus /> {label}
+                </CommandItem>
+              ))}
+              {navigation(role)
+                .flatMap((group) => group.items)
+                .map((item) => (
+                  <CommandItem key={item.to} onSelect={() => go(item.to)}>
+                    <item.icon /> {item.label}
+                  </CommandItem>
+                ))}
             </CommandGroup>
           </CommandList>
         </Command>

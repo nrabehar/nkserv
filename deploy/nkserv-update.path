@@ -1,0 +1,8 @@
+[Unit]
+Description=Demande de mise à jour de nkserv
+
+[Path]
+PathExists=/var/lib/nkserv/update-request
+
+[Install]
+WantedBy=multi-user.target

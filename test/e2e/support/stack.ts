@@ -31,9 +31,12 @@ export class Stack {
     await this.demo.expect('POST', '/api/login', { email: DEMO, password: passwords[DEMO] })
     await waitFor('agent', async () => (await this.admin.expect('GET', '/api/admin')).servers.some((s: any) => s.online))
     this.demoId = (await this.demo.expect('GET', '/api/me')).id
-    // Une exécution interrompue peut avoir laissé le compte vide et suspendu.
-    await this.credit(20, 'depart')
-    await this.admin.expect('PATCH', `/api/admin/users/${this.demoId}`, { overrides: {}, status: 'active' })
+    // Une exécution interrompue peut avoir laissé le compte suspendu.
+    await this.admin.expect('PATCH', `/api/admin/users/${this.demoId}`, {
+      overrides: this.baseOverrides,
+      paidUntil: null,
+      status: 'active',
+    })
     await this.removeLeftovers()
     this.limits = (await this.demo.expect('GET', '/api/me')).limits
     this.projectId = (await this.demo.expect('POST', '/api/projects', { name: `e2e-${RUN_ID}` })).id
@@ -47,7 +50,7 @@ export class Stack {
 
   /** Ajustements gardés pour toute la suite, par exemple pour lancer des scénarios en parallèle. */
   async setBaseOverrides(overrides: object) {
-    this.baseOverrides = overrides
+    this.baseOverrides = { ...this.baseOverrides, ...overrides }
     await this.overrideLimits({})
   }
 
@@ -55,13 +58,22 @@ export class Stack {
     await this.admin.expect('PATCH', `/api/admin/users/${this.demoId}`, { overrides: { ...this.baseOverrides, ...overrides } })
   }
 
-  /** Une même référence n'est créditée qu'une fois. */
-  credit(amount: number, reference: string): Promise<{ applied: boolean }> {
-    return this.admin.expect('POST', `/api/admin/users/${this.demoId}/credit`, { amount, ref: `${reference}-${RUN_ID}` })
+  /** Date de fin de l'abonnement ; `null` : sans fin. */
+  subscribeUntil(paidUntil: Date | null) {
+    return this.admin.expect('PATCH', `/api/admin/users/${this.demoId}`, { paidUntil })
   }
 
-  createService(input: object): Promise<{ id: string; deployment: string }> {
-    return this.demo.expect('POST', `/api/projects/${this.projectId}/services`, input)
+  /** Aucun domaine n'est créé d'office : les scénarios qui visitent le site en génèrent un. */
+  async createService(input: {
+    kind?: string
+    port?: number
+    compose?: string
+    [field: string]: unknown
+  }): Promise<{ id: string; deployment: string }> {
+    const created = await this.demo.expect('POST', `/api/projects/${this.projectId}/services`, input)
+    if (input.kind === 'git' || input.port || input.compose?.includes('ports'))
+      await this.demo.expect('POST', `/api/services/${created.id}/domains`, { generate: true })
+    return created
   }
 
   service(id: string) {

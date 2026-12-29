@@ -1,26 +1,104 @@
+import { createHash } from 'node:crypto'
 import { config } from '../../core/config.ts'
 import { type Row } from '../../core/database.ts'
+import { replicaName } from '../deployments/replicate.ts'
 
-export function buildProxyConfig(rows: Row[]) {
+export const SITE_USER = 'acces'
+
+/** Format htpasswd « {SHA} » : suffisant tant que le mot de passe est long (10 caractères au moins). */
+const credential = (user: string, password: string) => `${user}:{SHA}${createHash('sha1').update(password).digest('base64')}`
+
+/** L'interface elle-même, sans les chemins réservés à Traefik. */
+function publishPlatform(http: any, url: string) {
+  // Les proxys des autres serveurs lisent ici leur configuration (jeton exigé) et y renvoient veille et maintenance.
+  const forProxies = ['traefik', 'wake', 'maintenance'].map((path) => `PathPrefix(\`/internal/${path}\`)`).join(' || ')
+  const rule = `Host(\`${new URL(config.publicUrl).hostname}\`) && (!PathPrefix(\`/internal\`) || ${forProxies})`
+  http.services.platform = { loadBalancer: { servers: [{ url }] } }
+  http.routers.platform = {
+    rule,
+    service: 'platform',
+    entryPoints: [config.acme ? 'websecure' : 'web'],
+    ...(config.acme ? { tls: { certResolver: 'le' } } : {}),
+  }
+  if (config.acme) http.routers['platform-http'] = { rule, service: 'platform', entryPoints: ['web'], middlewares: ['https'] }
+}
+
+export function buildProxyConfig(rows: Row[], platformUrl?: string) {
   const http: any = { routers: {}, services: {} }
+  const certificates: { certFile: string; keyFile: string }[] = []
   for (const row of rows) {
-    http.services[`s-${row.service_id}`] = {
-      loadBalancer: { servers: [{ url: `http://nk-${row.deployment.slice(0, 13)}-${row.web.unit}:${row.web.port}` }] },
+    const unit: string | undefined = row.unit ?? row.web?.unit ?? row.service_name
+    const port: number | undefined = row.port ?? row.web?.port
+    if (!unit || !port) continue
+    // Les routes vers la destination habituelle partagent la même entrée.
+    const usual = unit === row.web?.unit && port === row.web?.port
+    const target = `s-${usual || !(row.unit || row.port) ? row.service_id : row.id}`
+    const path: string = row.path ?? '/'
+    const https: boolean = config.acme && row.https !== false
+    const replicas = unit === (row.web?.unit ?? unit) ? (row.web?.replicas ?? 1) : 1
+    http.services[target] = {
+      loadBalancer: {
+        servers: Array.from({ length: replicas }, (_, index) => ({
+          url: `http://nk-${row.deployment.slice(0, 13)}-${replicaName(unit, index)}:${port}`,
+        })),
+      },
     }
-    http.routers[`d-${row.id}`] = {
-      rule: `Host(\`${row.hostname}\`)`,
-      service: `s-${row.service_id}`,
-      entryPoints: [config.acme ? 'websecure' : 'web'],
-      ...(config.acme ? { tls: { certResolver: 'le' } } : {}),
+    // `PathPrefix(/api)` seul prendrait aussi /apiculture.
+    const rule = `Host(\`${row.hostname}\`)` + (path === '/' ? '' : ` && (Path(\`${path}\`) || PathPrefix(\`${path}/\`))`)
+    const entry = https ? 'websecure' : 'web'
+    const router = (service: string, middlewares?: string[]) => {
+      http.routers[`d-${row.id}`] = {
+        rule,
+        service,
+        entryPoints: [entry],
+        ...(middlewares ? { middlewares } : {}),
+        ...(https ? { tls: row.certificate ? {} : { certResolver: 'le' } } : {}),
+      }
     }
-    if (config.acme)
+    if (row.certificate) certificates.push(row.certificate)
+    const middleware = (name: string, definition: object) => {
+      http.middlewares ??= {}
+      http.middlewares[name] = definition
+      return [name]
+    }
+    const guard = row.password ? [`a-${row.service_id}`] : undefined
+    if (guard)
+      middleware(guard[0]!, { basicAuth: { users: [credential(row.username || SITE_USER, row.password)], removeHeader: true } })
+    if (row.maintenance && row.maintenanceUrl) {
+      http.services.maintenance = { loadBalancer: { passHostHeader: false, servers: [{ url: row.maintenanceUrl }] } }
+      const rewrite = { replacePath: { path: `/internal/maintenance/${row.service_id}` } }
+      router('maintenance', middleware(`mt-${row.service_id}`, rewrite))
+    } else if (row.asleep && row.maintenanceUrl) {
+      // La première visite relance le service : la plateforme répond en attendant.
+      const wake = `w-${row.service_id}`
+      http.services[wake] = { loadBalancer: { passHostHeader: false, servers: [{ url: row.maintenanceUrl }] } }
+      const rewrite = middleware(wake, { replacePath: { path: `/internal/wake/${row.service_id}` } })
+      router(wake, [...(guard ?? []), ...rewrite])
+    } else if (row.main && row.main !== row.hostname) {
+      const redirect = {
+        regex: '^(https?)://[^/:]+(:[0-9]+)?/(.*)',
+        replacement: `\${1}://${row.main}\${2}/\${3}`,
+        permanent: true,
+      }
+      router(target, middleware(`m-${row.id}`, { redirectRegex: redirect }))
+    } else {
+      const rewrites = [...(guard ?? [])]
+      if (row.strip_path && path !== '/') rewrites.push(...middleware(`p-${row.id}`, { stripPrefix: { prefixes: [path] } }))
+      if (row.internal_path && row.internal_path !== '/')
+        rewrites.push(...middleware(`i-${row.id}`, { addPrefix: { prefix: row.internal_path } }))
+      router(target, rewrites.length ? rewrites : undefined)
+    }
+    if (https)
       http.routers[`r-${row.id}`] = {
-        rule: `Host(\`${row.hostname}\`)`,
-        service: `s-${row.service_id}`,
+        rule,
+        service: target,
         entryPoints: ['web'],
         middlewares: ['https'],
       }
   }
-  if (config.acme && rows.length) http.middlewares = { https: { redirectScheme: { scheme: 'https', permanent: true } } }
-  return rows.length ? { http } : {}
+  if (platformUrl) publishPlatform(http, platformUrl)
+  if (config.acme && (rows.length || platformUrl))
+    http.middlewares = { ...http.middlewares, https: { redirectScheme: { scheme: 'https', permanent: true } } }
+  if (!Object.keys(http.routers).length) return {}
+  return certificates.length ? { http, tls: { certificates } } : { http }
 }

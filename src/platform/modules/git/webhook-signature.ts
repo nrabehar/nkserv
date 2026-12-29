@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto'
 import { safeEqual } from '../../core/crypto.ts'
 
 type Headers = Record<string, string | string[] | undefined>
+export type Hook = { provider: string; delivery: string; event: string }
 
 const readHeader = (headers: Headers, name: string) => {
   const value = headers[name]
@@ -9,12 +10,7 @@ const readHeader = (headers: Headers, name: string) => {
 }
 
 /** Vérifie la signature sur le corps brut. GitHub, Gitea et GitLab (jeton signé ou secret simple). */
-export function verifyHook(
-  headers: Headers,
-  raw: Buffer,
-  secret: string,
-  now = Date.now(),
-): { provider: string; delivery: string; event: string } | null {
+export function verifyHook(headers: Headers, raw: Buffer, secret: string, now = Date.now()): Hook | null {
   const hmac = (data: Buffer | string, enc: 'hex' | 'base64', key: string | Buffer = secret) =>
     createHmac('sha256', key).update(data).digest(enc)
   const signature = readHeader(headers, 'x-hub-signature-256')

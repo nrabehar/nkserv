@@ -2,7 +2,7 @@ import { config as platformConfig } from '../../core/config.ts'
 import { decrypt, encrypt } from '../../core/crypto.ts'
 import { type Row } from '../../core/database.ts'
 import { badRequest, parseChoice, parseInteger, parseNumber, parseSlug, parseString } from '../../core/validation.ts'
-import { type Engine, databasePath } from '../databases/engines.ts'
+import { type Engine, ENGINES, databasePath } from '../databases/engines.ts'
 import { parseGitUrl } from '../git/git-url.ts'
 import { parseCompose } from './compose.parser.ts'
 import { parseGitRef, parseImage, parseMountPath, parseRelativePath } from './service.validation.ts'
@@ -23,6 +23,10 @@ export type ServiceConfig = {
   webUnit?: string
 }
 
+/** Un service se crée avec son nom seul : sa source se règle ensuite, avant le premier déploiement. */
+export const isConfigured = (kind: string, config: ServiceConfig) =>
+  kind === 'database' || !!(kind === 'git' ? config.url : kind === 'image' ? config.image : config.composeEnc)
+
 /** Convertit la demande de l'utilisateur en configuration contrôlée. */
 export function parseServiceInput(
   kind: string,
@@ -38,15 +42,15 @@ export function parseServiceInput(
     healthPath: (body.healthPath ?? current.healthPath) ? parseHealthPath(body.healthPath ?? current.healthPath) : undefined,
   }
   const size = (volume: any) => parseInteger(volume?.sizeMb ?? 1024, 'Taille du volume (Mo)', 16, 10485760)
-  let volumes = old
-    ? []
-    : (Array.isArray(body.volumes) ? body.volumes : [])
-        .slice(0, 20)
-        .map((v: any) => ({ name: parseSlug(v?.name, 'Nom du volume'), path: parseMountPath(v?.path), sizeMb: size(v) }))
+  let volumes = (Array.isArray(body.volumes) ? body.volumes : [])
+    .slice(0, 20)
+    .map((v: any) => ({ name: parseSlug(v?.name, 'Nom du volume'), path: parseMountPath(v?.path), sizeMb: size(v) }))
+  const image = body.image ?? current.image
+  const url = body.url ?? current.url
   let result: ServiceConfig
   if (kind === 'image')
     result = {
-      image: parseImage(body.image ?? current.image),
+      image: image === undefined ? undefined : parseImage(image),
       command:
         Array.isArray(body.command) && body.command.length
           ? body.command
@@ -63,7 +67,7 @@ export function parseServiceInput(
     }
   else if (kind === 'git')
     result = {
-      url: parseRepositoryUrl(body.url ?? current.url),
+      url: url === undefined ? undefined : parseRepositoryUrl(url),
       branch: parseGitRef(body.branch ?? current.branch ?? 'main'),
       root: parseRelativePath(body.root ?? current.root ?? '.', 'Dossier'),
       mode: parseChoice(body.mode ?? current.mode ?? 'auto', 'Mode', ['auto', 'dockerfile', 'static']),
@@ -72,7 +76,8 @@ export function parseServiceInput(
       port: web.port ?? ((body.mode ?? current.mode) === 'static' ? 8080 : 3000),
     }
   else if (kind === 'database')
-    result = { engine: parseChoice(body.engine ?? current.engine, 'Moteur', ['postgres', 'mysql', 'redis']) }
+    result = { engine: parseChoice(body.engine ?? current.engine, 'Moteur', Object.keys(ENGINES) as Engine[]) }
+  else if (body.compose === undefined && !current.composeEnc) result = { healthPath: web.healthPath }
   else {
     const text = body.compose ?? decrypt(current.composeEnc)
     const units = parseCompose(text, { cpu: 0.25, memoryMb: 128 })
@@ -82,6 +87,10 @@ export function parseServiceInput(
       composeEnc: encrypt(text),
       webUnit: body.webUnit ? parseSlug(body.webUnit, 'Service web') : current.webUnit,
       healthPath: web.healthPath,
+      // Le dépôt ne sert qu'aux services qui ont « build: ».
+      ...(units.some((u) => u.build)
+        ? { url: parseRepositoryUrl(url), branch: parseGitRef(body.branch ?? current.branch ?? 'main') }
+        : {}),
     }
     volumes = [...new Set(units.flatMap((u) => u.volumes.map((v) => v.name)))].map((name) => ({
       name,

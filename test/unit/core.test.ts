@@ -10,7 +10,7 @@ const { parseHostname } = await import('../../src/platform/modules/domains/hostn
 const { parseGitRef, parseImage, parseRelativePath } = await import('../../src/platform/modules/services/service.validation.ts')
 const { verifyHook } = await import('../../src/platform/modules/git/webhook-signature.ts')
 const { pickNext } = await import('../../src/platform/modules/deployments/fair-scheduler.ts')
-const { counterDelta } = await import('../../src/platform/modules/billing/metering.service.ts')
+const { counterDelta } = await import('../../src/platform/modules/billing/usage.ts')
 const { checkImageArchive } = await import('../../src/agent/build/image-archive.ts')
 const { buildProxyConfig } = await import('../../src/platform/modules/domains/proxy-config.ts')
 

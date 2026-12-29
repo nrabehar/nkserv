@@ -13,15 +13,25 @@ export async function tailLogs(id: string, count: number, log: (line: string) =>
   lines.end()
 }
 
-export async function followLogs(params: { serviceId: string }, emit: (line: string) => void, signal: AbortSignal) {
-  const all = (await listContainers(params.serviceId)).sort((a, b) => a.Created - b.Created)
+export type LogQuery = { serviceId: string; unit?: string; tail?: number; since?: number }
+
+export async function followLogs(params: LogQuery, emit: (line: string) => void, signal: AbortSignal) {
+  const all = (await listContainers(params.serviceId))
+    .filter((container) => !params.unit || container.Labels['nkserv.unit'] === params.unit)
+    .sort((a, b) => a.Created - b.Created)
   await Promise.all(
     all.map(async (container) => {
       const lines = splitLines((s) => emit(all.length > 1 ? `${container.Labels['nkserv.unit']} | ${s}` : s))
       const demux = demuxStream((b) => lines.push(b))
       const res = await dockerRequest(
         'GET',
-        withQuery(`/containers/${container.Id}/logs`, { stdout: true, stderr: true, follow: true, tail: 200 }),
+        withQuery(`/containers/${container.Id}/logs`, {
+          stdout: true,
+          stderr: true,
+          follow: true,
+          tail: params.tail ?? 200,
+          since: params.since,
+        }),
         { signal },
       )
       try {

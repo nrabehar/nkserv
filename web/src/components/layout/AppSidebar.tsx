@@ -1,4 +1,4 @@
-import { ChevronsUpDown, CreditCard, LayoutGrid, LogOut, Monitor, Moon, Settings, ShieldCheck, Sun } from 'lucide-react'
+import { ChevronsUpDown, LogOut, Monitor, Moon, Sun } from 'lucide-react'
 import type { Me } from '@/api/types'
 import {
   DropdownMenu,
@@ -11,35 +11,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from '@/components/ui/sidebar'
+import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader } from '@/components/ui/sidebar'
 import { href } from '@/hooks/useRoute'
 import { type Theme, setTheme, useTheme } from '@/hooks/useTheme'
-import { formatMoney } from '@/lib/format'
+import { formatDay } from '@/lib/format'
+import { SidebarSections } from './SidebarSections.tsx'
 
-/** Les pages qui appartiennent à « Projets ». */
-const PROJECT_PAGES = ['', 'service', 'nouveau']
+type Props = { me: Me; onLogout: () => void }
 
-type Props = { me: Me; page: string; onLogout: () => void }
-
-export function AppSidebar({ me, page, onLogout }: Props) {
-  const { setOpenMobile } = useSidebar()
-  const items = [
-    { label: 'Projets', icon: LayoutGrid, to: '', active: PROJECT_PAGES.includes(page) },
-    { label: 'Facturation', icon: CreditCard, to: 'facturation', active: page === 'facturation' },
-    { label: 'Compte', icon: Settings, to: 'compte', active: page === 'compte' },
-    ...(me.role === 'admin' ? [{ label: 'Administration', icon: ShieldCheck, to: 'admin', active: page === 'admin' }] : []),
-  ]
+export function AppSidebar({ me, onLogout }: Props) {
   return (
     <Sidebar>
       <SidebarHeader>
@@ -51,38 +31,23 @@ export function AppSidebar({ me, page, onLogout }: Props) {
         </a>
       </SidebarHeader>
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {items.map((item) => (
-                <SidebarMenuItem key={item.label}>
-                  <SidebarMenuButton
-                    isActive={item.active}
-                    className="h-9"
-                    render={
-                      <a
-                        href={href(item.to)}
-                        aria-current={item.active ? 'page' : undefined}
-                        onClick={() => setOpenMobile(false)}
-                      />
-                    }
-                  >
-                    <item.icon />
-                    <span>{item.label}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        <SidebarSections me={me} />
       </SidebarContent>
       <SidebarFooter>
-        {me.billed && (
-          <a href={href('facturation')} className="hover:bg-sidebar-accent grid gap-0.5 rounded-lg border p-3">
-            <span className="text-muted-foreground text-xs">Solde, offre {me.plan}</span>
-            <span className="text-lg font-semibold tabular-nums">{formatMoney(me.balance)}</span>
-          </a>
-        )}
+        <a href={href('abonnement')} className="hover:bg-sidebar-accent grid gap-0.5 rounded-lg border p-3">
+          <span className="text-sm font-semibold">Offre {me.plan}</span>
+          <span
+            className={
+              me.subscription === 'grace' || me.subscription === 'expired'
+                ? 'text-destructive text-xs'
+                : 'text-muted-foreground text-xs'
+            }
+          >
+            {me.paidUntil
+              ? `${me.subscription === 'active' ? 'Jusqu’au' : 'Terminé le'} ${formatDay(me.paidUntil)}`
+              : 'Sans date de fin'}
+          </span>
+        </a>
         <UserMenu me={me} onLogout={onLogout} />
       </SidebarFooter>
     </Sidebar>

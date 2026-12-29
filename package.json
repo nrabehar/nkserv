@@ -1,8 +1,10 @@
 {
   "name": "nkserv",
   "version": "0.1.0",
+  "repository": "https://github.com/nrabehar/nkserv.git",
   "private": true,
   "type": "module",
+  "bin": { "nkserv": "cli/nkserv.ts" },
   "engines": {
     "node": ">=24"
   },
@@ -11,6 +13,7 @@
     "db:up": "docker compose -p nkserv-dev --env-file .env -f compose.dev.yml up -d --wait",
     "migrate": "node --env-file=.env scripts/migrate.ts",
     "seed": "node --env-file=.env scripts/seed.ts",
+    "reset-access": "node --env-file=.env scripts/reset-access.ts",
     "platform": "node --env-file=.env src/platform/main.ts",
     "agent": "node --env-file=.env src/agent/main.ts",
     "build:web": "npm run build -w web",
@@ -27,11 +30,13 @@
     "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.3.8",
     "fastify": "^5.12.10",
+    "nodemailer": "^11.4.1",
     "pg": "^8.23.1",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
     "oxlint": "^1.100.0",

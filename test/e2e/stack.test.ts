@@ -5,6 +5,7 @@ import { buildScenario } from './scenarios/builds.ts'
 import { composeScenario } from './scenarios/compose.ts'
 import { databaseScenario } from './scenarios/database.ts'
 import { publicationScenario } from './scenarios/publication.ts'
+import { securityScenario } from './scenarios/security.ts'
 import { terminalScenario } from './scenarios/terminal.ts'
 import { Stack } from './support/stack.ts'
 
@@ -15,6 +16,8 @@ before(() => stack.start(), { timeout: 150_000 })
 after(() => stack.stop())
 
 describe('publication', () => publicationScenario(stack, app))
+
+describe('sécurité', { concurrency: 1 }, () => securityScenario(stack))
 
 describe('scénarios indépendants', { concurrency: 3 }, () => {
   // Le quota de démonstration ne suffit pas à trois scénarios en même temps.
@@ -28,4 +31,4 @@ describe('scénarios indépendants', { concurrency: 3 }, () => {
   describe('base de données', { concurrency: 1 }, () => databaseScenario(stack))
 })
 
-describe('facturation et nettoyage', () => billingScenario(stack, app))
+describe('abonnement et nettoyage', () => billingScenario(stack, app))

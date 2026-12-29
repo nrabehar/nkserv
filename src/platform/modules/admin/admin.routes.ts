@@ -3,15 +3,20 @@ import { randomToken, sha256 } from '../../core/crypto.ts'
 import { queryMany, queryOne } from '../../core/database.ts'
 import { HttpError } from '../../core/errors.ts'
 import { type ApiRequest } from '../../core/http.ts'
-import { badRequest, parseChoice, parseNumber, parseSlug, parseString } from '../../core/validation.ts'
+import { badRequest, parseChoice, parseNumber, parseSlug, parseString, UUID_TEXT } from '../../core/validation.ts'
 import { audit } from '../audit/audit.service.ts'
+import { resetAccess } from '../auth/access.service.ts'
+import { deleteAccount } from './delete-account.ts'
 import { hashPassword } from '../auth/password.ts'
-import { addCredit } from '../billing/ledger.service.ts'
-import { METRICS } from '../billing/metrics.ts'
-import { currentPrices } from '../billing/prices.ts'
+import { createPasswordLink } from '../auth/recovery.service.ts'
+import { emailAvailable, sendMail } from '../notifications/delivery.ts'
+import { PLAN_COLUMNS } from '../billing/plans.service.ts'
+import { enforceSubscriptions } from '../billing/subscription.service.ts'
 import { applyLimitsToServers } from '../quotas/apply-limits.ts'
 import { getUsage, LIMIT_KEYS, mergeLimits } from '../quotas/quotas.service.ts'
+import { config } from '../../core/config.ts'
 import { isServerOnline } from '../servers/agent-hub.ts'
+import { appsDomainOf, LOCAL_SERVER } from '../servers/apps-domain.ts'
 import { serverWarnings } from '../servers/server-warnings.ts'
 
 export async function adminRoutes(app: FastifyInstance) {
@@ -23,26 +28,27 @@ export async function adminRoutes(app: FastifyInstance) {
     users: await Promise.all(
       (
         await queryMany(
-          'SELECT u.*, p.name AS plan_name, p.limits FROM users u JOIN plans p ON p.id = u.plan_id ORDER BY u.created_at',
+          'SELECT u.*, p.name AS plan_name, p.limits FROM users u JOIN plans p ON p.id = u.plan_id WHERE u.deleted_at IS NULL ORDER BY u.created_at',
         )
       ).map(async (user) => ({
         id: user.id,
         email: user.email,
         role: user.role,
+        totp: user.totp_enabled,
         planId: user.plan_id,
         plan: user.plan_name,
         status: user.status,
         suspendReason: user.suspend_reason,
-        balance: Number(user.balance),
+        paidUntil: user.paid_until,
         overrides: user.limit_overrides,
         limits: mergeLimits(user),
         usage: await getUsage(user.id),
       })),
     ),
-    plans: await queryMany('SELECT * FROM plans ORDER BY name'),
+    plans: await queryMany(`SELECT ${PLAN_COLUMNS} FROM plans ORDER BY price, name`),
     servers: (
       await queryMany(
-        "SELECT s.*, (SELECT coalesce(sum(x.memory_mb),0) FROM services x JOIN projects p ON p.id = x.project_id WHERE p.server_id = s.id AND x.desired = 'running')::int AS reserved FROM servers s ORDER BY name",
+        "SELECT s.*, (SELECT coalesce(sum(x.memory_mb * x.replicas),0) FROM services x JOIN projects p ON p.id = x.project_id WHERE p.server_id = s.id AND x.desired = 'running')::int AS reserved FROM servers s ORDER BY name",
       )
     ).map((server) => ({
       id: server.id,
@@ -52,8 +58,8 @@ export async function adminRoutes(app: FastifyInstance) {
       lastSeen: server.last_seen,
       reservedMb: server.reserved,
       warnings: serverWarnings(server.info),
+      testMachine: String(server.info.os ?? '').includes('Docker Desktop'),
     })),
-    prices: await currentPrices(),
     audit: await queryMany(
       'SELECT a.id, u.email, a.action, a.target, a.ip, a.at FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 100',
     ),
@@ -70,7 +76,9 @@ export async function adminRoutes(app: FastifyInstance) {
 
   app.post<ApiRequest>('/api/admin/users', async (req) => {
     const email = parseString(req.body?.email, 'Adresse').toLowerCase()
-    const password = String(req.body?.password ?? '')
+    // Sans mot de passe, la personne le choisit elle-même avec un lien d'invitation.
+    const invited = req.body?.password === undefined
+    const password = invited ? randomToken() : String(req.body.password)
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) badRequest('Adresse invalide')
     if (password.length < 12) badRequest('Mot de passe : 12 caractères au moins')
     const user = await queryOne(
@@ -79,13 +87,36 @@ export async function adminRoutes(app: FastifyInstance) {
     )
     if (!user) badRequest('Adresse déjà utilisée ou offre inconnue')
     await audit(req, 'admin.utilisateur.creer', user!.id)
-    return user
+    if (!invited) return user
+    const link = await createPasswordLink(user!.id, 72)
+    const text = `Un compte nkserv vient d’être créé pour vous. Choisissez votre mot de passe (lien valable 3 jours) :\n${link}`
+    // Le lien est aussi rendu à l'administrateur : l'envoi peut échouer ou ne pas être réglé.
+    const sent = emailAvailable
+      ? await sendMail(email, 'nkserv : votre compte', text).then(
+          () => true,
+          () => false,
+        )
+      : false
+    return { id: user!.id, link, sent }
   })
 
   app.patch<ApiRequest>('/api/admin/users/:id', async (req) => {
     const body = req.body ?? {}
-    const user = (await queryOne('SELECT * FROM users WHERE id = $1', [req.params.id])) ?? badRequest('Utilisateur introuvable')
-    if (body.planId) await queryMany('UPDATE users SET plan_id = $2 WHERE id = $1', [user.id, body.planId])
+    const user =
+      (await queryOne('SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL', [req.params.id])) ??
+      badRequest('Utilisateur introuvable')
+    // Une offre gratuite n'a pas de date de fin.
+    if (body.planId)
+      await queryMany(
+        'UPDATE users u SET plan_id = p.id, paid_until = CASE WHEN p.price = 0 THEN NULL ELSE u.paid_until END FROM plans p WHERE u.id = $1 AND p.id = $2',
+        [user.id, body.planId],
+      )
+    // `null` : offre accordée sans date de fin.
+    if (body.paidUntil !== undefined) {
+      const end = body.paidUntil === null ? null : new Date(parseString(body.paidUntil, 'Date de fin', 30))
+      if (end && Number.isNaN(end.getTime())) badRequest('Date de fin invalide')
+      await queryMany('UPDATE users SET paid_until = $2 WHERE id = $1', [user.id, end])
+    }
     if (body.overrides)
       await queryMany('UPDATE users SET limit_overrides = $2 WHERE id = $1', [
         user.id,
@@ -101,33 +132,45 @@ export async function adminRoutes(app: FastifyInstance) {
       ])
     }
     await audit(req, 'admin.utilisateur.modifier', user.id, body)
+    await enforceSubscriptions(user.id)
     await applyLimitsToServers(user.id)
     return { ok: true }
   })
 
-  app.post<ApiRequest>('/api/admin/users/:id/credit', async (req) => {
-    const amount = parseNumber(req.body?.amount, 'Montant', -1e6, 1e6)
-    const ref = 'manuel:' + parseString(req.body?.ref, 'Référence', 100)
-    const done = await addCredit(
-      req.params.id,
-      amount.toFixed(8),
-      ref,
-      parseString(req.body?.note ?? 'Crédit manuel', 'Note'),
-      amount >= 0 ? 'credit' : 'adjustment',
-    )
-    await audit(req, 'admin.credit', req.params.id, { amount, ref, applique: done })
-    return { applied: done }
+  app.delete<ApiRequest>('/api/admin/users/:id', async (req) => {
+    if (req.params.id === req.user.id) badRequest('Impossible de supprimer son propre compte')
+    const user = await queryOne('SELECT id, email FROM users WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
+    if (!user) badRequest('Utilisateur introuvable')
+    await deleteAccount(user!.id)
+    await audit(req, 'admin.utilisateur.supprimer', user!.id, { adresse: user!.email })
+    return { ok: true }
   })
 
+  app.post<ApiRequest>('/api/admin/users/:id/access', async (req) => {
+    // Son propre accès se change depuis la page Compte, qui exige le mot de passe actuel.
+    if (req.params.id === req.user.id) badRequest('Utilisez la page Compte pour votre propre accès')
+    const password = req.body?.password === undefined ? undefined : String(req.body.password)
+    const disableTotp = req.body?.disableTotp === true
+    if (password === undefined && !disableTotp) badRequest('Rien à changer')
+    if (password !== undefined && password.length < 12) badRequest('Mot de passe : 12 caractères au moins')
+    if (!(await resetAccess(req.params.id, { password, disableTotp }))) badRequest('Utilisateur introuvable')
+    await audit(req, 'admin.acces', req.params.id, { motDePasse: password !== undefined, doubleFacteur: disableTotp })
+    return { ok: true }
+  })
+
+  const planValues = (body: any) => [
+    JSON.stringify(limitsOf(body?.limits, true)),
+    parseNumber(body?.price, 'Prix par mois', 0, 1e9),
+    body?.offered !== false,
+  ]
+
   app.put<ApiRequest>('/api/admin/plans/:id', async (req) => {
-    const limits = limitsOf(req.body?.limits, true)
-    await queryMany('UPDATE plans SET limits = $2, billed = $3 WHERE id = $1', [
+    await queryMany('UPDATE plans SET limits = $2, price = $3, offered = $4 WHERE id = $1', [
       req.params.id,
-      JSON.stringify(limits),
-      !!req.body?.billed,
+      ...planValues(req.body),
     ])
     await audit(req, 'admin.offre.modifier', req.params.id)
-    for (const user of await queryMany('SELECT id FROM users WHERE plan_id = $1', [req.params.id]))
+    for (const user of await queryMany('SELECT id FROM users WHERE plan_id = $1 AND deleted_at IS NULL', [req.params.id]))
       await applyLimitsToServers(user.id)
     return { ok: true }
   })
@@ -135,22 +178,11 @@ export async function adminRoutes(app: FastifyInstance) {
   app.post<ApiRequest>(
     '/api/admin/plans',
     async (req) =>
-      (await queryOne('INSERT INTO plans(name, limits, billed) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id', [
-        parseString(req.body?.name, 'Nom', 60),
-        JSON.stringify(limitsOf(req.body?.limits, true)),
-        !!req.body?.billed,
-      ])) ?? badRequest('Nom déjà utilisé'),
+      (await queryOne(
+        'INSERT INTO plans(name, limits, price, offered) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id',
+        [parseString(req.body?.name, 'Nom', 60), ...planValues(req.body)],
+      )) ?? badRequest('Nom déjà utilisé'),
   )
-
-  app.post<ApiRequest>('/api/admin/prices', async (req) => {
-    const metric = parseChoice(req.body?.metric, 'Mesure', Object.keys(METRICS))
-    await queryMany('INSERT INTO prices(metric, unit_price) VALUES ($1,$2)', [
-      metric,
-      parseNumber(req.body?.unitPrice, 'Prix', 0, 1e6),
-    ])
-    await audit(req, 'admin.prix', metric, req.body)
-    return { ok: true }
-  })
 
   app.post<ApiRequest>('/api/admin/servers', async (req) => {
     const token = randomToken()
@@ -160,6 +192,46 @@ export async function adminRoutes(app: FastifyInstance) {
         sha256(token),
       ])) ?? badRequest('Nom déjà utilisé')
     await audit(req, 'admin.serveur.creer', server.id)
-    return { id: server.id, token: token }
+    return { id: server.id, ...installation(req.body.name, token) }
+  })
+
+  // Le jeton n'est montré qu'une fois : en demander un autre annule le précédent.
+  app.post<ApiRequest>('/api/admin/servers/:id/token', async (req) => {
+    const token = randomToken()
+    const server = await queryOne('UPDATE servers SET token_hash = $2 WHERE id = $1 AND name <> $3 RETURNING name', [
+      knownId(req.params.id),
+      sha256(token),
+      LOCAL_SERVER,
+    ])
+    if (!server) badRequest('Serveur inconnu')
+    await audit(req, 'admin.serveur.jeton', req.params.id)
+    return installation(server!.name, token)
+  })
+
+  app.delete<ApiRequest>('/api/admin/servers/:id', async (req) => {
+    const id = knownId(req.params.id)
+    if (await queryOne('SELECT 1 FROM projects WHERE server_id = $1', [id])) badRequest('Ce serveur héberge encore des projets')
+    if (await queryOne('SELECT 1 FROM deployments WHERE server_id = $1', [id])) {
+      // L'historique le désigne : on le désactive sans le supprimer.
+      await queryMany('UPDATE servers SET enabled = false WHERE id = $1 AND name <> $2', [id, LOCAL_SERVER])
+    } else await queryMany('DELETE FROM servers WHERE id = $1 AND name <> $2', [id, LOCAL_SERVER])
+    await audit(req, 'admin.serveur.retirer', id)
+    return { ok: true }
   })
 }
+
+/** Ce qu'il faut faire sur la nouvelle machine. Sans adresse https, elle ne peut pas joindre la plateforme. */
+function installation(name: string, token: string) {
+  const reachable = config.publicUrl.startsWith('https://')
+  const email = '<votre adresse e-mail>'
+  return {
+    token,
+    command: reachable
+      ? `git clone ${config.updates.url || '<adresse du dépôt nkserv>'} nkserv && sudo ./nkserv/deploy/install-agent.sh --platform ${new URL(config.publicUrl).origin} --token ${token} --email ${email}`
+      : null,
+    platformUrl: config.publicUrl,
+    dns: `*.${appsDomainOf(name)}`,
+  }
+}
+
+const knownId = (id: string) => (UUID_TEXT.test(id) ? id : badRequest('Serveur inconnu'))

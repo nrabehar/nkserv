@@ -1,0 +1,25 @@
+[Unit]
+Description=nkserv, plateforme
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+User=nkserv
+EnvironmentFile=/etc/nkserv/platform.env
+EnvironmentFile=-/etc/nkserv/update.env
+# Dossier surveillé par nkserv-update.path, et compte rendu écrit par root.
+Environment=NKSERV_UPDATE_DIR=/var/lib/nkserv
+Environment=NKSERV_UPDATE_STATUS=/var/lib/nkserv-update/status.json
+WorkingDirectory=/var/lib/nkserv
+ExecStart=@NODE@ /opt/nkserv/src/platform/main.ts
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/nkserv
+
+[Install]
+WantedBy=multi-user.target

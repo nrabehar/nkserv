@@ -15,7 +15,7 @@ export function TerminalTab({ service }: TabProps) {
   if (!isRunning(service))
     return <EmptyState icon={SquareTerminal} title="Service arrêté" description="Démarrez le service pour ouvrir un terminal." />
   return (
-    <div className="space-y-3">
+    <div className="flex flex-1 flex-col gap-3">
       {units.length > 1 && (
         <SelectInput
           label="Conteneur"
@@ -41,7 +41,9 @@ function TerminalView({ serviceId, unit, onReopen }: { serviceId: string; unit: 
   useEffect(() => openTerminalSession(element.current!, serviceId, unit, setClosedReason), [serviceId, unit])
   return (
     <>
-      <div className="h-[min(60vh,520px)] overflow-hidden rounded-xl border bg-[#0a0a0a]" ref={element} />
+      <div className="relative min-h-80 flex-1 overflow-hidden rounded-xl border bg-[#0a0a0a]">
+        <div className="absolute inset-0" ref={element} />
+      </div>
       {closedReason ? (
         <div className="flex items-center gap-3">
           <span role="status" className="text-muted-foreground text-sm">

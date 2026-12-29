@@ -27,6 +27,9 @@ export async function ensureProxy(options: {
       '--global.checknewversion=false',
       '--global.sendanonymoususage=false',
       '--log.level=WARN',
+      // Lu par la page Requêtes.
+      '--accesslog=true',
+      '--accesslog.format=json',
       ...(options.acmeEmail
         ? [
             `--certificatesresolvers.le.acme.email=${options.acmeEmail}`,
@@ -58,6 +61,14 @@ export async function ensureProxy(options: {
   for (const network of await dockerApi<any[]>('GET', withQuery('/networks', { filters: { label: ['nkserv.project'] } })))
     await attachProxy(network.Name)
   await dockerApi('POST', `/containers/${PROXY_CONTAINER}/start`)
+}
+
+/**
+ * Docker Desktop perd parfois le port publié quand un réseau est retiré d'un conteneur en marche :
+ * plus aucun site ne répond. Un redémarrage le rétablit. Sous Linux, rien à faire.
+ */
+export async function repairProxyPort(): Promise<void> {
+  if (process.platform !== 'linux') await dockerApi('POST', `/containers/${PROXY_CONTAINER}/restart?t=2`)
 }
 
 export const attachProxy = (network: string) =>

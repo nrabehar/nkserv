@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { config } from './core/config.ts'
 import { HttpError } from './core/errors.ts'
+import { savedAddress } from './modules/settings/address.service.ts'
 import { registerRoutes } from './routes.ts'
 
 const WEB_ROOT = fileURLToPath(new URL('../../web/dist', import.meta.url))
@@ -14,13 +15,20 @@ const SECURITY_HEADERS = {
   'x-frame-options': 'DENY',
   'referrer-policy': 'same-origin',
   'content-security-policy':
-    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' " +
+    new URL(config.github.url).origin,
 }
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({ bodyLimit: 256 * 1024, trustProxy: config.trustProxy, logger: false })
   await app.register(cookie)
   await app.register(websocket, { options: { maxPayload: 8 * 1024 * 1024 } })
+  // Accès par adresse IP fermé : seul le domaine sert l'interface. Agents et proxy gardent leurs chemins.
+  app.addHook('onRequest', async (req) => {
+    const address = savedAddress()
+    if (address?.closeDirect && req.headers.host !== address.domain && !/^\/(agent|internal|health|hooks)\b/.test(req.url))
+      throw new HttpError(403, `Ouvrez https://${address.domain}`)
+  })
   app.addHook('onSend', async (_req, reply) => {
     reply.headers(SECURITY_HEADERS)
   })

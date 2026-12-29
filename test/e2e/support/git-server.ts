@@ -1,8 +1,8 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { GIT_PORT } from './environment.ts'
 
 export const REPOSITORY_URL = `http://host.docker.internal:${GIT_PORT}/repo.git`
@@ -33,10 +33,35 @@ export class GitServer {
   }
 
   commit(files: Record<string, string>): string {
-    for (const [name, content] of Object.entries(files)) writeFileSync(join(this.directory, name), content)
+    for (const [name, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(this.directory, name)), { recursive: true })
+      writeFileSync(join(this.directory, name), content)
+    }
     this.git('add', '-A')
     this.git('commit', '-qm', 'test', '--allow-empty')
     return this.git('rev-parse', 'HEAD')
+  }
+
+  /** Étiquette de version, comme une publication. */
+  tag(name: string) {
+    this.git('tag', '-f', name)
+  }
+
+  /** Branche sans rapport avec la principale, ne contenant que ces fichiers. */
+  branch(name: string, files: Record<string, string>): string {
+    this.git('checkout', '-q', '--orphan', name)
+    this.git('rm', '-rqf', '--ignore-unmatch', '.')
+    const commit = this.commit(files)
+    this.git('checkout', '-q', 'main')
+    return commit
+  }
+
+  /** Nouveau commit sur une branche existante. */
+  update(name: string, files: Record<string, string>): string {
+    this.git('checkout', '-q', name)
+    const commit = this.commit(files)
+    this.git('checkout', '-q', 'main')
+    return commit
   }
 
   private git(...args: string[]) {

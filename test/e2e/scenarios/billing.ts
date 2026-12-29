@@ -5,23 +5,13 @@ import type { Stack } from '../support/stack.ts'
 import { waitFor } from '../support/wait.ts'
 
 export function billingScenario(stack: Stack, app: { id: string; host: string }) {
-  test('facture l’usage, suspend à zéro et reprend après un crédit', async () => {
-    const billing = await waitFor(
-      'usage',
-      async () => {
-        const current = await stack.demo.expect('GET', '/api/billing')
-        const billed = (metric: string) => current.month.some((line: any) => line.metric === metric && line.amount > 0)
-        return ['cpu_hours', 'memory_gb_hours', 'build_minutes'].every(billed) && current
-      },
-      30_000,
-    )
-    await stack.credit(-billing.balance, 'vide')
+  test('arrête les applications quand l’abonnement expire et les relance au renouvellement', async () => {
+    await stack.subscribeUntil(new Date(Date.now() - 30 * 86_400_000))
     await waitFor('suspension', async () => (await stack.demo.expect('GET', '/api/me')).status === 'suspended', 20_000)
     await waitFor('arrêt', async () => docker('ps', '-q', '--filter', `label=nkserv.user=${stack.demoId}`) === '')
     assert.notEqual((await stack.visit(app.host)).status, 200)
     assert.equal((await stack.demo.request('POST', `/api/services/${app.id}/deploy`, {})).status, 403)
-    await stack.credit(20, 'plein')
-    assert.equal((await stack.credit(20, 'plein')).applied, false, 'même référence, un seul crédit')
+    await stack.subscribeUntil(null)
     await waitFor('reprise', async () => (await stack.visit(app.host)).status === 200)
   })
 

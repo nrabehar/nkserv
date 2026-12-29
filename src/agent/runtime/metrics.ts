@@ -7,6 +7,12 @@ export const setLastSample = (callback: typeof onLast) => {
   onLast = callback
 }
 
+/** Octets lus ou écrits sur disque depuis le démarrage du conteneur. */
+export const diskBytes = (stats: any, operation: 'read' | 'write'): number =>
+  (stats?.blkio_stats?.io_service_bytes_recursive ?? [])
+    .filter((entry: any) => entry.op.toLowerCase() === operation)
+    .reduce((sum: number, entry: any) => sum + entry.value, 0)
+
 export async function sampleContainer(id: string, labels?: Record<string, string>): Promise<Sample> {
   const stats = await dockerApi('GET', `/containers/${id}/stats?stream=false&one-shot=true`)
   const containerLabels = labels ?? (await dockerApi('GET', `/containers/${id}/json`)).Config.Labels
@@ -14,7 +20,10 @@ export async function sampleContainer(id: string, labels?: Record<string, string
     containerId: id,
     serviceId: containerLabels['nkserv.service'],
     cpuUsec: Math.round((stats.cpu_stats?.cpu_usage?.total_usage ?? 0) / 1000),
+    rxBytes: Object.values(stats.networks ?? {}).reduce((a: number, n: any) => a + n.rx_bytes, 0),
     txBytes: Object.values(stats.networks ?? {}).reduce((a: number, n: any) => a + n.tx_bytes, 0),
+    diskRead: diskBytes(stats, 'read'),
+    diskWrite: diskBytes(stats, 'write'),
     memoryBytes: stats.memory_stats?.usage ?? 0,
     memoryMb: Number(containerLabels['nkserv.memory']),
     at: Date.now(),

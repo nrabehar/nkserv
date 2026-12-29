@@ -2,7 +2,7 @@ import { type Unit } from '../../shared/types.ts'
 import { dockerApi, ignoreMissing, withQuery } from '../docker/client.ts'
 import { onLast, sampleContainer } from './metrics.ts'
 import { networkName, volumeName } from './names.ts'
-import { PROXY_CONTAINER } from './proxy.ts'
+import { PROXY_CONTAINER, repairProxyPort } from './proxy.ts'
 
 export const listContainers = (serviceId: string, all = true) =>
   dockerApi<any[]>('GET', withQuery('/containers/json', { all, filters: { label: [`nkserv.service=${serviceId}`] } }))
@@ -29,7 +29,7 @@ export const containerConfig = (unit: Unit, image: string, network: string, pare
     LogConfig: { Type: 'local', Config: { 'max-size': '10m', 'max-file': '3' } },
     Mounts: unit.volumes.map((v) => ({ Type: 'volume', Source: volumeName(v.id), Target: v.path })),
   },
-  NetworkingConfig: { EndpointsConfig: { [network]: { Aliases: [unit.name] } } },
+  NetworkingConfig: { EndpointsConfig: { [network]: { Aliases: [unit.alias ?? unit.name] } } },
 })
 
 export async function removeContainer(id: string) {
@@ -61,12 +61,14 @@ export async function removeService(params: { serviceId: string; volumes: string
     if (image.startsWith('nkserv/')) await dockerApi('DELETE', `/images/${image}`).catch(() => {})
 }
 
-export async function removeProject(params: { projectId: string }) {
-  await dockerApi('POST', `/networks/${networkName(params.projectId)}/disconnect`, {
+export async function removeNetwork(params: { networkId: string }) {
+  // Un environnement jamais déployé n'a pas le proxy sur son réseau. La suppression qui suit signale les vrais problèmes.
+  await dockerApi('POST', `/networks/${networkName(params.networkId)}/disconnect`, {
     Container: PROXY_CONTAINER,
     Force: true,
-  }).catch(ignoreMissing)
-  await dockerApi('DELETE', `/networks/${networkName(params.projectId)}`).catch(ignoreMissing)
+  }).catch(() => {})
+  await dockerApi('DELETE', `/networks/${networkName(params.networkId)}`).catch(ignoreMissing)
+  await repairProxyPort()
 }
 
 /** Trouve le conteneur d'un service : l'étiquette est revérifiée ici, l'identifiant n'est jamais fourni par le client. */

@@ -1,19 +1,4 @@
-import type { Limits, Metric, ServiceKind } from '@/api/types'
-
-export const METRIC_LABELS: Record<Metric, string> = {
-  cpu_hours: 'Processeur utilisé',
-  memory_gb_hours: 'Mémoire réservée',
-  disk_gb_hours: 'Disque réservé',
-  egress_gb: 'Trafic sortant',
-  build_minutes: 'Construction',
-}
-export const METRIC_UNITS: Record<Metric, string> = {
-  cpu_hours: 'cœur × heure',
-  memory_gb_hours: 'Go × heure',
-  disk_gb_hours: 'Go × heure',
-  egress_gb: 'Go',
-  build_minutes: 'minute',
-}
+import type { Limits, ServiceKind } from '@/api/types'
 
 export const LIMIT_GROUPS: { title: string; limits: [keyof Limits, string][] }[] = [
   {
@@ -45,13 +30,6 @@ export const LIMIT_GROUPS: { title: string; limits: [keyof Limits, string][] }[]
       ['buildLogKb', 'Journal en Ko'],
     ],
   },
-  {
-    title: 'Par mois',
-    limits: [
-      ['buildMinutes', 'Minutes de construction'],
-      ['egressGb', 'Trafic sortant en Go'],
-    ],
-  },
 ]
 
 export const KIND_LABELS: Record<ServiceKind, string> = {
@@ -66,10 +44,34 @@ export const TRIGGER_LABELS: Record<string, string> = {
   manuel: 'Manuel',
   webhook: 'Push Git',
   'retour arrière': 'Retour arrière',
+  déplacement: 'Déplacement',
 }
 
 export const ACTION_LABELS: Record<string, string> = {
   connexion: 'Connexion',
+  'domaine.certificat.ajouter': 'Certificat ajouté',
+  'domaine.certificat.retirer': 'Certificat retiré',
+  'projet.modifier': 'Projet modifié',
+  'admin.serveur.jeton': 'Nouveau jeton de serveur',
+  'admin.serveur.retirer': 'Serveur retiré',
+  'serveur.nettoyer': 'Images inutilisées supprimées',
+  'serveur.proxy.redemarrer': 'Proxy redémarré',
+  'abonnement.paiement.declarer': 'Paiement déclaré',
+  'facturation.paiement.declarer': 'Paiement déclaré',
+  'environnement.creer': 'Environnement créé',
+  'environnement.renommer': 'Environnement renommé',
+  'environnement.supprimer': 'Environnement supprimé',
+  'environnement.variables': 'Variables d’un environnement',
+  'service.deplacer': 'Service déplacé',
+  'admin.paiements.regler': 'Moyens de paiement réglés',
+  'admin.paiement.valider': 'Paiement validé',
+  'admin.paiement.refuser': 'Paiement refusé',
+  'admin.mise-a-jour': 'Mise à jour demandée',
+  'service.veille': 'Mise en veille réglée',
+  'projet.renommer': 'Projet renommé',
+  'admin.utilisateur.supprimer': 'Utilisateur supprimé',
+  'compte.session.fermer': 'Appareil déconnecté',
+  'admin.acces': 'Accès rétabli',
   'admin.credit': 'Solde ajusté',
   'admin.offre.modifier': 'Offre modifiée',
   'admin.offre.creer': 'Offre créée',
@@ -77,6 +79,14 @@ export const ACTION_LABELS: Record<string, string> = {
   'admin.serveur.creer': 'Serveur ajouté',
   'admin.utilisateur.creer': 'Utilisateur créé',
   'admin.utilisateur.modifier': 'Utilisateur modifié',
+  'compte.alertes': 'Alertes réglées',
+  'forge.connecter': 'Forge Git connectée',
+  'forge.retirer': 'Forge Git retirée',
+  'tache.creer': 'Tâche planifiée ajoutée',
+  'tache.supprimer': 'Tâche planifiée retirée',
+  'compte.stockage': 'Stockage des copies réglé',
+  'sauvegarde.programmer': 'Sauvegardes programmées',
+  'base.importer': 'Base importée',
   'compte.motdepasse': 'Mot de passe changé',
   'compte.2fa.activer': 'Double authentification activée',
   'compte.2fa.desactiver': 'Double authentification désactivée',
@@ -88,6 +98,17 @@ export const ACTION_LABELS: Record<string, string> = {
   'jeton.creer': "Jeton d'API créé",
   'jeton.supprimer': "Jeton d'API révoqué",
   'projet.creer': 'Projet créé',
+  'projet.membre.ajouter': 'Ajout d’un membre',
+  'projet.membre.retirer': 'Retrait d’un membre',
+  'projet.variables': 'Variables du projet',
+  'service.proteger': 'Protection du site',
+  'registre.ajouter': 'Registre ajouté',
+  'registre.retirer': 'Registre retiré',
+  'service.dupliquer': 'Service dupliqué',
+  'projet.dupliquer': 'Projet dupliqué',
+  'service.maintenance': 'Maintenance du site',
+  'domaine.principal': 'Adresse principale',
+  'connexion.github': 'Connexion avec GitHub',
   'projet.supprimer': 'Projet supprimé',
   'sauvegarde.creer': 'Sauvegarde créée',
   'sauvegarde.restaurer': 'Sauvegarde restaurée',
@@ -103,3 +124,21 @@ export const ACTION_LABELS: Record<string, string> = {
 }
 
 export const PENDING_STATUSES = ['queued', 'building', 'deploying']
+
+/** Valeurs proposées pour chaque limite d'une offre. */
+export const LIMIT_PRESETS: Record<keyof Limits, number[]> = {
+  cpu: [0.5, 1, 2, 4, 8, 16],
+  memoryMb: [512, 1024, 2048, 3072, 4096, 8192, 16384],
+  diskMb: [2048, 4096, 10240, 20480, 51200, 102400],
+  pids: [256, 512, 1024, 2048, 4096],
+  services: [3, 5, 10, 20, 50],
+  domains: [0, 2, 5, 20, 50],
+  queuedDeployments: [2, 5, 10, 20],
+  concurrentBuilds: [1, 2, 4],
+  buildCpu: [0.5, 1, 2, 4],
+  buildMemoryMb: [512, 1024, 2048, 4096],
+  buildTimeoutSec: [300, 600, 900, 1800, 3600],
+  sourceMb: [100, 500, 1024, 2048],
+  imageMb: [512, 1024, 2048, 4096, 8192],
+  buildLogKb: [1024, 2048, 4096, 8192],
+}

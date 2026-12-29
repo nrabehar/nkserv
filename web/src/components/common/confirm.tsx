@@ -9,16 +9,15 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { Checkbox } from '@/components/ui/checkbox'
 
 type Request = {
   title: string
   description: string
   actionLabel: string
   destructive?: boolean
-  /** Texte à recopier avant une action irréversible. */
-  typeToConfirm?: string
+  /** Phrase à cocher avant une action irréversible. */
+  acknowledge?: string
 }
 type Pending = Request & { resolve: (accepted: boolean) => void }
 
@@ -50,8 +49,8 @@ export function ConfirmDialog() {
 }
 
 function ConfirmBody({ request, onClose }: { request: Request; onClose: (accepted: boolean) => void }) {
-  const [typed, setTyped] = useState('')
-  const locked = !!request.typeToConfirm && typed !== request.typeToConfirm
+  const [checked, setChecked] = useState(false)
+  const locked = !!request.acknowledge && !checked
   return (
     <form
       className="contents"
@@ -64,13 +63,11 @@ function ConfirmBody({ request, onClose }: { request: Request; onClose: (accepte
         <AlertDialogTitle>{request.title}</AlertDialogTitle>
         <AlertDialogDescription>{request.description}</AlertDialogDescription>
       </AlertDialogHeader>
-      {request.typeToConfirm && (
-        <div className="grid gap-2">
-          <Label htmlFor="confirm-text">
-            Pour confirmer, écrire <code className="font-mono">{request.typeToConfirm}</code>
-          </Label>
-          <Input id="confirm-text" value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" />
-        </div>
+      {request.acknowledge && (
+        <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+          <Checkbox checked={checked} onCheckedChange={(value) => setChecked(value === true)} />
+          {request.acknowledge}
+        </label>
       )}
       <AlertDialogFooter>
         <AlertDialogCancel>Annuler</AlertDialogCancel>

@@ -1,10 +1,12 @@
 import { parseDocument } from 'yaml'
 import { badRequest, parseInteger, parseNumber, parseSlug } from '../../core/validation.ts'
-import { parseEnv, parseImage, parseMountPath } from './service.validation.ts'
+import { parseEnv, parseImage, parseMountPath, parseRelativePath } from './service.validation.ts'
 
 export type ComposeUnit = {
   name: string
+  /** Vide quand l'image est construite depuis le dépôt. */
   image: string
+  build?: { context: string; dockerfile: string }
   command?: string[]
   entrypoint?: string[]
   env: Record<string, string>
@@ -18,6 +20,7 @@ export type ComposeUnit = {
 const TOP = ['version', 'name', 'services', 'volumes']
 
 const SERVICE = [
+  'build',
   'image',
   'command',
   'entrypoint',
@@ -33,7 +36,6 @@ const SERVICE = [
 ]
 
 const WHY: Record<string, string> = {
-  build: 'utiliser un service de type Git pour construire une image',
   privileged: 'donnerait accès au serveur',
   network_mode: 'le réseau est géré par la plateforme',
   networks: 'le réseau est géré par la plateforme',
@@ -73,6 +75,21 @@ export function memory(value: unknown): number {
   return Math.ceil(
     Number(match[1]) * { '': 1 / 1048576, k: 1 / 1024, m: 1, g: 1024 }[match[2]!.toLowerCase() as '' | 'k' | 'm' | 'g'],
   )
+}
+
+/** « build: ./api » ou « build: { context, dockerfile } », toujours à l'intérieur du dépôt. */
+function parseBuild(value: unknown, name: string): ComposeUnit['build'] {
+  if (value === undefined) return undefined
+  const options = typeof value === 'string' ? { context: value } : obj(value, `${name}.build`)
+  only(options, ['context', 'dockerfile'], `${name}.build`)
+  const path = (entry: unknown, fallback: string) =>
+    parseRelativePath(
+      String(entry ?? fallback)
+        .replace(/^(\.\/)+/, '')
+        .replace(/\/+$/, '') || '.',
+      'Compose : build',
+    )
+  return { context: path(options.context, '.'), dockerfile: path(options.dockerfile, 'Dockerfile') }
 }
 
 export function parseCompose(text: unknown, defaults: { cpu: number; memoryMb: number }): ComposeUnit[] {
@@ -145,9 +162,11 @@ export function parseCompose(text: unknown, defaults: { cpu: number; memoryMb: n
         ? Object.keys(obj(service.depends_on, 'depends_on'))
         : []
     if (deps.some((d) => !names.includes(d) || d === name)) badRequest(`Compose : depends_on inconnu dans « ${name} »`)
+    const build = parseBuild(service.build, name)
     return {
       name,
-      image: parseImage(service.image),
+      build,
+      image: build ? '' : parseImage(service.image),
       command: words(service.command, 'command'),
       entrypoint: words(service.entrypoint, 'entrypoint'),
       env: parseEnv(env),

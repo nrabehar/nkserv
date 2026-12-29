@@ -1,26 +1,24 @@
 import type { Limits } from '@/api/types'
-import { type FormValues, TextInput } from '@/components/common/Form'
-import { LIMIT_GROUPS } from '@/lib/labels'
+import type { FormValues } from '@/components/common/Form'
+import { PresetSelect } from '@/components/common/PresetSelect'
+import { LIMIT_GROUPS, LIMIT_PRESETS } from '@/lib/labels'
 
-type Props = { values?: Partial<Limits>; placeholders?: Limits; required?: boolean }
+type Props = { values?: Partial<Limits>; inherited?: Limits }
 
-export const LimitFields = ({ values, placeholders, required }: Props) => (
+export const LimitFields = ({ values, inherited }: Props) => (
   <>
     {LIMIT_GROUPS.map((group) => (
       <fieldset key={group.title} className="grid gap-3">
         <legend className="mb-3 text-sm font-semibold">{group.title}</legend>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]">
           {group.limits.map(([name, label]) => (
-            <TextInput
+            <PresetSelect
               key={name}
               label={label}
               name={name}
-              type="number"
-              step="any"
-              min="0"
-              defaultValue={values?.[name] ?? ''}
-              placeholder={placeholders && String(placeholders[name])}
-              required={required}
+              presets={LIMIT_PRESETS[name]}
+              defaultValue={values?.[name]}
+              inherited={inherited?.[name]}
             />
           ))}
         </div>

@@ -8,12 +8,14 @@ export const SOURCE_DIR = '/home/user/src'
 export async function fetchSource(container: BuildContainer, build: BuildSpec, log: (line: string) => void) {
   log(`[nkserv] Récupération de ${build.url} (${build.ref})`)
   await container.read(['git', 'init', '-q', SOURCE_DIR])
-  const fetch = ['fetch', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', build.url, build.ref]
+  const fetch = ['fetch', '--progress', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', build.url, build.ref]
   if (await container.run(git(...fetch), ['GIT_TERMINAL_PROMPT=0', ...credentials(build.token)]))
     throw new Error('Récupération du dépôt impossible (adresse, branche ou jeton)')
   if (await container.run(git('checkout', '-q', 'FETCH_HEAD'))) throw new Error('Extraction du dépôt impossible')
-  const { out } = await container.read(git('rev-parse', 'HEAD'))
-  log(`[nkserv] Commit ${out.trim()}`)
+  const { out } = await container.read(git('log', '-1', '--format=%H%n%an%n%s'))
+  const [commit, author, subject] = out.trim().split('\n')
+  log(`[nkserv] Commit ${commit}`)
+  if (subject) log(`[nkserv] « ${subject.slice(0, 200)} » par ${author}`)
   await container.read(['rm', '-rf', `${SOURCE_DIR}/.git`])
 }
 

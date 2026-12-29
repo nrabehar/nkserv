@@ -14,12 +14,12 @@ export type Limits = {
   sourceMb: number
   imageMb: number
   buildLogKb: number
-  buildMinutes: number
-  egressGb: number
 }
 
 export type Unit = {
   name: string
+  /** Nom joignable par les autres services, quand plusieurs instances le partagent. */
+  alias?: string
   image: string
   command?: string[]
   entrypoint?: string[]
@@ -40,24 +40,36 @@ export type BuildSpec = {
   dockerfile: string
   tag: string
   token?: string
+  env?: Record<string, string>
 }
 
+export type RegistryAuth = { server: string; username: string; password: string }
+
 export type DeploySpec = {
+  /** Registres privés du propriétaire. */
+  registries?: RegistryAuth[]
   deploymentId: string
   serviceId: string
   userId: string
-  projectId: string
+  /** Environnement : les services qui le partagent se joignent entre eux. */
+  networkId: string
   limits: Limits
   units: Unit[]
-  build?: BuildSpec
-  web?: { unit: string; port: number; path: string }
+  /** Images à construire avant le démarrage, une par service qui a un dépôt. */
+  builds?: BuildSpec[]
+  /** Commande lancée avec la nouvelle image avant la bascule, par exemple les migrations. */
+  release?: string
+  web?: { unit: string; port: number; path: string; replicas?: number }
 }
 
 export type Sample = {
   containerId: string
   serviceId: string
   cpuUsec: number
+  rxBytes: number
   txBytes: number
+  diskRead: number
+  diskWrite: number
   memoryBytes: number
   memoryMb: number
   at: number

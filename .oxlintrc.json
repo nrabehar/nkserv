@@ -1,5 +1,8 @@
 {
-  "categories": { "correctness": "error", "suspicious": "warn" },
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
   "plugins": ["typescript", "unicorn", "react", "import"],
   "rules": {
     "import/no-cycle": "error",
@@ -9,7 +12,13 @@
     "react/react-in-jsx-scope": "off",
     "unicorn/prefer-add-event-listener": "off",
     "unicorn/consistent-function-scoping": "off",
-    "unicorn/no-array-sort": "off"
+    "unicorn/no-array-sort": "off",
+    "react/no-unstable-nested-components": [
+      "warn",
+      {
+        "allowAsProps": true
+      }
+    ]
   },
   "ignorePatterns": ["web/dist", "data", "web/src/components/ui", "web/src/hooks/use-mobile.ts"]
 }

@@ -5,24 +5,16 @@ import { confirm } from '@/components/common/confirm'
 import { CopyButton } from '@/components/common/CopyButton'
 import { PageHeader } from '@/components/common/PageHeader'
 import { StatusBadge } from '@/components/common/StatusBadge'
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { href, navigate } from '@/hooks/useRoute'
+import { navigate } from '@/hooks/useRoute'
 import { runAction } from '@/lib/feedback'
 import { KIND_LABELS } from '@/lib/labels'
 import { isRunning, mainDomain } from './service-state.ts'
 
-type Props = { service: ServiceDetail; projectName?: string; reload: () => Promise<void> }
+type Props = { service: ServiceDetail; reload: () => Promise<void> }
 
-export function ServiceHeader({ service, projectName, reload }: Props) {
+export function ServiceHeader({ service, reload }: Props) {
   const domain = mainDomain(service)
   const running = isRunning(service)
   const request = async (action: 'start' | 'stop' | 'restart', success: string) => {
@@ -47,24 +39,7 @@ export function ServiceHeader({ service, projectName, reload }: Props) {
     if (done) navigate('service', service.id, 'deploiements', deployment)
   }
   return (
-    <div className="space-y-3">
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink href={href()}>Projets</BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          {projectName && (
-            <>
-              <BreadcrumbItem>{projectName}</BreadcrumbItem>
-              <BreadcrumbSeparator />
-            </>
-          )}
-          <BreadcrumbItem>
-            <BreadcrumbPage>{service.name}</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
+    <div>
       <PageHeader
         title={service.name}
         description={
@@ -88,31 +63,37 @@ export function ServiceHeader({ service, projectName, reload }: Props) {
           </div>
         }
         actions={
-          <>
-            {!running && service.currentDeployment && (
-              <Button variant="outline" onClick={() => request('start', 'Service démarré')}>
-                <Play /> Démarrer
+          service.access !== 'viewer' && (
+            <>
+              {!running && service.currentDeployment && (
+                <Button variant="outline" onClick={() => request('start', 'Service démarré')}>
+                  <Play /> Démarrer
+                </Button>
+              )}
+              <Button
+                onClick={deploy}
+                disabled={!service.configured}
+                title={service.configured ? undefined : "Enregistrez d'abord la source"}
+              >
+                <Rocket /> Déployer
               </Button>
-            )}
-            <Button onClick={deploy}>
-              <Rocket /> Déployer
-            </Button>
-            {running && (
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<Button variant="outline" size="icon" aria-label="Autres actions" />}>
-                  <MoreHorizontal />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44">
-                  <DropdownMenuItem onClick={() => request('restart', 'Service redémarré')}>
-                    <RotateCw /> Redémarrer
-                  </DropdownMenuItem>
-                  <DropdownMenuItem variant="destructive" onClick={stop}>
-                    <Square /> Arrêter
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-          </>
+              {running && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger render={<Button variant="outline" size="icon" aria-label="Autres actions" />}>
+                    <MoreHorizontal />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-44">
+                    <DropdownMenuItem onClick={() => request('restart', 'Service redémarré')}>
+                      <RotateCw /> Redémarrer
+                    </DropdownMenuItem>
+                    <DropdownMenuItem variant="destructive" onClick={stop}>
+                      <Square /> Arrêter
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </>
+          )
         }
       />
     </div>

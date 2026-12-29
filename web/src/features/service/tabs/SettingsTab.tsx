@@ -1,152 +1,119 @@
+import { useState } from 'react'
 import { api } from '@/api/client'
-import type { ServiceDetail } from '@/api/types'
+import type { Project, ServiceDetail } from '@/api/types'
 import { confirm } from '@/components/common/confirm'
-import { Form, type FormValues, SelectInput, SubmitButton, SwitchInput, TextArea, TextInput } from '@/components/common/Form'
-import { Panel } from '@/components/common/Panel'
-import { SecretValue } from '@/components/common/SecretValue'
+import { Form, SelectInput, SlugInput, SubmitButton } from '@/components/common/Form'
 import { Button } from '@/components/ui/button'
+import { useResource } from '@/hooks/useResource'
 import { navigate } from '@/hooks/useRoute'
-import { runAction } from '@/lib/feedback'
-import { BUILD_MODES } from '../build-modes.ts'
+import { formatMb, formatNumber } from '@/lib/format'
+import { notify, runAction } from '@/lib/feedback'
+import { ResourceAdvice } from '../ResourceAdvice.tsx'
 import type { TabProps } from '../ServicePage.tsx'
+import { Row, SettingList, SettingRow } from '@/components/common/SettingRow'
+import { SettingsForm, toChanges } from '../SettingsForm.tsx'
+import { ResourceSettings } from './ResourceSettings.tsx'
+import { SleepSettings } from './SleepSettings.tsx'
 
-const NUMBERS = ['cpu', 'memoryMb', 'port']
-
-/** Ne garde que les champs remplis : un champ vide laisse la valeur actuelle. */
-const toChanges = (values: FormValues) =>
-  Object.fromEntries(
-    Object.entries(values)
-      .filter(([, value]) => value !== '')
-      .map(([name, value]) => [name, NUMBERS.includes(name) ? Number(value) : value]),
-  )
-
-export function SettingsTab({ service, save }: TabProps) {
-  const { kind, config } = service
+/** Tout ce qui se règle rarement : une ligne par sujet, le détail à la demande. */
+export function SettingsTab(props: TabProps) {
+  const { service, save, reload } = props
+  const { kind } = service
+  const { data: projects, reload: reloadProjects } = useResource<Project[]>('/projects')
+  const project = projects?.find((entry) => entry.id === service.projectId)
+  const others = project?.environments.filter((environment) => environment.id !== service.environmentId) ?? []
+  const sleep = service.sleepAfterMinutes
   return (
-    <div className="space-y-4">
-      {kind === 'git' && (
-        <SettingsForm title="Source" description="Le dépôt à construire." onSubmit={(values) => save(toChanges(values))}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <TextInput className="sm:col-span-2" label="Dépôt" name="url" defaultValue={config.url} required />
-            <TextInput label="Branche" name="branch" defaultValue={config.branch} required />
-            <TextInput label="Dossier" name="root" defaultValue={config.root} />
-            <SelectInput label="Construction" name="mode" options={BUILD_MODES} defaultValue={config.mode} />
-            <TextInput label="Dockerfile" name="dockerfile" defaultValue={config.dockerfile} />
-            <TextInput
-              className="sm:col-span-2"
-              label="Jeton d'accès"
-              name="gitToken"
-              type="password"
-              autoComplete="off"
-              hint={
-                service.hasGitToken ? 'Un jeton est enregistré. Laissez vide pour le garder.' : 'Seulement pour un dépôt privé.'
-              }
+    <div className="grid gap-4">
+      <ResourceAdvice service={service} reload={reload} />
+      <SettingList>
+        {kind !== 'compose' && (
+          <SettingRow title="Ressources" summary={`${formatNumber(service.cpu, 2)} cœur, ${formatMb(service.memoryMb)}`}>
+            <SettingsForm
+              title="Ressources"
+              description="Des plafonds que le service ne dépasse pas."
+              onSubmit={(values) => save(toChanges(values))}
+            >
+              <ResourceSettings service={service} />
+            </SettingsForm>
+          </SettingRow>
+        )}
+        {kind !== 'database' && !!service.domains.length && (
+          <SettingRow title="Mise en veille" summary={sleep ? `Après ${sleep} min sans visite` : 'Jamais'}>
+            <SleepSettings service={service} reload={reload} />
+          </SettingRow>
+        )}
+        {others.length > 0 && (
+          <SettingRow title="Environnement" summary="Déplacer ce service ailleurs" action="Déplacer">
+            <Move
+              service={service}
+              options={others.map((e) => ({ value: e.id, label: e.name }))}
+              done={async () => {
+                await Promise.all([reload(), reloadProjects()])
+              }}
             />
-          </div>
-        </SettingsForm>
-      )}
-      {kind === 'image' && (
-        <SettingsForm title="Source" description="L'image à lancer." onSubmit={(values) => save(toChanges(values))}>
-          <TextInput label="Image" name="image" defaultValue={config.image} className="font-mono" required />
-        </SettingsForm>
-      )}
-      {kind === 'compose' && (
-        <SettingsForm
-          title="Fichier Compose"
-          description="Chaque conteneur garde les limites indiquées ici."
-          onSubmit={(values) => save(toChanges(values))}
-        >
-          <TextArea label="Contenu" name="compose" defaultValue={service.compose} className="min-h-72" />
-        </SettingsForm>
-      )}
-      {kind !== 'compose' && (
-        <SettingsForm title="Ressources" description="Les plafonds de ce service." onSubmit={(values) => save(toChanges(values))}>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <TextInput
-              label="Processeur"
-              name="cpu"
-              type="number"
-              step="0.05"
-              min="0.05"
-              defaultValue={service.cpu}
-              suffix="cœurs"
-            />
-            <TextInput label="Mémoire" name="memoryMb" type="number" min="32" defaultValue={service.memoryMb} suffix="Mo" />
-            {kind !== 'database' && (
-              <>
-                <TextInput label="Port écouté" name="port" type="number" min="1" max="65535" defaultValue={config.port} />
-                <TextInput label="Chemin de contrôle" name="healthPath" defaultValue={config.healthPath ?? '/'} />
-              </>
-            )}
-          </div>
-        </SettingsForm>
-      )}
-      {kind === 'git' && <AutoDeploy service={service} save={save} />}
-      <DangerZone service={service} />
+          </SettingRow>
+        )}
+        <SettingRow title="Copie" summary="Même source et mêmes réglages, sans les données" action="Dupliquer">
+          <Duplicate service={service} />
+        </SettingRow>
+        <Row title="Suppression" summary="Efface aussi les données et les sauvegardes">
+          <DeleteButton service={service} />
+        </Row>
+      </SettingList>
     </div>
   )
 }
 
-type SettingsFormProps = {
-  title: string
-  description: string
-  onSubmit: (values: FormValues) => Promise<unknown>
-  children: React.ReactNode
-}
+type MoveProps = { service: ServiceDetail; options: { value: string; label: string }[]; done: () => Promise<void> }
 
-/** Chaque groupe de réglages a son propre bouton d'enregistrement. */
-const SettingsForm = ({ title, description, onSubmit, children }: SettingsFormProps) => (
-  <Panel title={title} description={description}>
-    <Form onSubmit={onSubmit}>
-      {children}
-      <SubmitButton className="justify-self-end">Enregistrer</SubmitButton>
-    </Form>
-  </Panel>
-)
-
-function AutoDeploy({ service, save }: { service: ServiceDetail; save: TabProps['save'] }) {
+function Move({ service, options, done }: MoveProps) {
   return (
-    <Panel title="Déploiement automatique" description="Un push sur la branche déclenche un déploiement.">
-      <div className="grid gap-4">
-        <SwitchInput
-          label={`Déployer à chaque push sur ${service.config.branch}`}
-          checked={service.autoDeploy}
-          onCheckedChange={(checked) => void runAction(() => save({ autoDeploy: checked }))}
-        />
-        {service.hook && (
-          <div className="grid gap-2 text-sm">
-            <p>Dans GitHub, GitLab ou Gitea, ajoutez ce webhook au format JSON pour l'événement « push ».</p>
-            <span className="text-muted-foreground text-xs">Adresse</span>
-            <SecretValue value={service.hook.url} label="Adresse du webhook" />
-            <span className="text-muted-foreground text-xs">Secret</span>
-            <SecretValue value={service.hook.secret} label="Secret du webhook" secret />
-          </div>
-        )}
-      </div>
-    </Panel>
+    <Form
+      onSubmit={async ({ environmentId }) => {
+        await api.post(`/services/${service.id}/move`, { environmentId })
+        notify('Service déplacé')
+        await done()
+      }}
+    >
+      <p className="text-muted-foreground text-sm">Un service en marche est redéployé.</p>
+      <SelectInput key={options[0]!.value} label="Environnement" name="environmentId" options={options} />
+      <SubmitButton className="justify-self-end">Déplacer</SubmitButton>
+    </Form>
   )
 }
 
-function DangerZone({ service }: { service: ServiceDetail }) {
+function Duplicate({ service }: { service: ServiceDetail }) {
+  const [name, setName] = useState(`${service.name}-copie`)
+  return (
+    <Form
+      onSubmit={async () => {
+        const { id } = await api.post<{ id: string }>(`/services/${service.id}/duplicate`, { name })
+        notify('Service dupliqué')
+        navigate('service', id)
+      }}
+    >
+      <SlugInput value={name} onChange={(event) => setName(event.target.value)} />
+      <SubmitButton className="justify-self-end">Dupliquer</SubmitButton>
+    </Form>
+  )
+}
+
+function DeleteButton({ service }: { service: ServiceDetail }) {
   const remove = async () => {
     const accepted = await confirm({
       title: `Supprimer ${service.name} ?`,
       description: 'Le service, ses volumes et ses sauvegardes seront effacés. Cette action est définitive.',
       actionLabel: 'Supprimer définitivement',
       destructive: true,
-      typeToConfirm: service.name,
+      acknowledge: 'Je comprends que les données seront effacées.',
     })
     if (accepted && (await runAction(() => api.delete(`/services/${service.id}?volumes=supprimer`), 'Service supprimé')))
-      navigate()
+      navigate('projet', service.projectId, service.environmentId)
   }
   return (
-    <Panel title="Zone de danger" tone="danger">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-muted-foreground text-sm">La suppression efface aussi les données.</p>
-        <Button variant="destructive" onClick={remove}>
-          Supprimer le service
-        </Button>
-      </div>
-    </Panel>
+    <Button variant="destructive" size="sm" onClick={remove}>
+      Supprimer
+    </Button>
   )
 }

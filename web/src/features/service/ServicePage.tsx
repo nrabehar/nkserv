@@ -1,20 +1,24 @@
 import { TriangleAlert } from 'lucide-react'
+import type { ComponentType } from 'react'
 import { api } from '@/api/client'
-import type { Project, ServiceDetail } from '@/api/types'
+import type { ServiceDetail } from '@/api/types'
 import { Loading } from '@/components/common/Loading'
-import { RouteTabs } from '@/components/common/RouteTabs'
+import { SectionSwitch } from '@/components/layout/SectionSwitch'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { useResource } from '@/hooks/useResource'
 import { href } from '@/hooks/useRoute'
 import { notify } from '@/lib/feedback'
+import { allows, SERVICE_SECTIONS } from './sections.ts'
 import { ServiceHeader } from './ServiceHeader.tsx'
 import { DataTab } from './tabs/DataTab.tsx'
 import { DeploymentsTab } from './tabs/DeploymentsTab.tsx'
 import { DomainsTab } from './tabs/DomainsTab.tsx'
 import { EnvironmentTab } from './tabs/EnvironmentTab.tsx'
 import { LogsTab } from './tabs/LogsTab.tsx'
-import { OverviewTab } from './tabs/OverviewTab.tsx'
+import { GeneralTab } from './tabs/GeneralTab.tsx'
+import { MonitorTab } from './tabs/MonitorTab.tsx'
 import { SettingsTab } from './tabs/SettingsTab.tsx'
+import { TasksTab } from './tabs/TasksTab.tsx'
 import { TerminalTab } from './tabs/TerminalTab.tsx'
 
 export type TabProps = {
@@ -25,32 +29,34 @@ export type TabProps = {
   item?: string
 }
 
-const TABS = [
-  { slug: '', label: 'Aperçu', Content: OverviewTab },
-  { slug: 'deploiements', label: 'Déploiements', Content: DeploymentsTab },
-  { slug: 'journaux', label: 'Journaux', Content: LogsTab },
-  { slug: 'terminal', label: 'Terminal', Content: TerminalTab },
-  { slug: 'variables', label: 'Variables', Content: EnvironmentTab },
-  { slug: 'domaines', label: 'Domaines', Content: DomainsTab },
-  { slug: 'donnees', label: 'Données', Content: DataTab },
-  { slug: 'reglages', label: 'Réglages', Content: SettingsTab },
-]
+const CONTENT: Record<string, ComponentType<TabProps>> = {
+  '': GeneralTab,
+  surveillance: MonitorTab,
+  deploiements: DeploymentsTab,
+  journaux: LogsTab,
+  terminal: TerminalTab,
+  taches: TasksTab,
+  variables: EnvironmentTab,
+  domaines: DomainsTab,
+  donnees: DataTab,
+  reglages: SettingsTab,
+}
 
 export function ServicePage({ id, tab = '', item }: { id: string; tab?: string; item?: string }) {
   const { data: service, error, reload } = useResource<ServiceDetail>(`/services/${id}`, 3000)
-  const { data: projects } = useResource<Project[]>('/projects')
   if (!service) return <Loading error={error} onRetry={reload} />
 
-  const active = TABS.find((entry) => entry.slug === tab) ?? TABS[0]!
-  const project = projects?.find((entry) => entry.id === service.projectId)
+  const sections = SERVICE_SECTIONS.flatMap((group) => group.sections).filter((section) => allows(service, section))
+  const active = sections.find((section) => section.slug === tab) ?? sections[0]!
+  const Content = CONTENT[active.slug]!
   const save = async (changes: object) => {
     await api.patch(`/services/${id}`, changes)
-    notify('Enregistré. Redéployez pour appliquer.')
+    notify('Enregistré. Déployez pour appliquer.')
     await reload()
   }
   return (
     <>
-      <ServiceHeader service={service} projectName={project?.name} reload={reload} />
+      <ServiceHeader service={service} reload={reload} />
       {service.units.some((unit) => unit.oomKilled) && (
         <Alert variant="destructive">
           <TriangleAlert />
@@ -61,11 +67,9 @@ export function ServicePage({ id, tab = '', item }: { id: string; tab?: string; 
           </AlertDescription>
         </Alert>
       )}
-      <RouteTabs
-        label="Sections du service"
-        tabs={TABS.map((entry) => ({ label: entry.label, href: href('service', id, entry.slug), active: entry === active }))}
-      />
-      <active.Content service={service} reload={reload} save={save} item={item} />
+      <SectionSwitch label={active.label} icon={active.icon} />
+      {active.slug && <h2 className="hidden text-lg font-semibold tracking-tight md:block">{active.label}</h2>}
+      <Content service={service} reload={reload} save={save} item={item} />
     </>
   )
 }

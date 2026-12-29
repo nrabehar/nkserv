@@ -17,14 +17,11 @@ export const LIMIT_KEYS = [
   'sourceMb',
   'imageMb',
   'buildLogKb',
-  'buildMinutes',
-  'egressGb',
 ] as const satisfies (keyof Limits)[]
 
 export const mergeLimits = (user: Row): Limits => ({ ...user.limits, ...user.limit_overrides })
 
-const USER_QUERY =
-  'SELECT u.*, p.limits, p.billed, p.name AS plan_name FROM users u JOIN plans p ON p.id = u.plan_id WHERE u.id = $1'
+const USER_QUERY = 'SELECT u.*, p.limits, p.name AS plan_name FROM users u JOIN plans p ON p.id = u.plan_id WHERE u.id = $1'
 
 export const getUser = async (id: string, db: Db = pool): Promise<Row> =>
   (await queryOne(USER_QUERY, [id], db)) ??
@@ -45,29 +42,18 @@ export async function getUsage(userId: string, db: Db = pool, except?: string) {
   const row = (await queryOne(
     `SELECT
     (SELECT count(*) FROM services WHERE user_id = $1)::int AS services,
-    (SELECT count(*) FROM domains WHERE user_id = $1 AND NOT platform)::int AS domains,
-    (SELECT coalesce(sum(memory_mb),0) FROM services WHERE user_id = $1 AND desired = 'running' AND id IS DISTINCT FROM $2)::int AS memory_mb,
+    (SELECT count(DISTINCT hostname) FROM domains WHERE user_id = $1 AND NOT platform)::int AS domains,
+    (SELECT coalesce(sum(memory_mb * replicas),0) FROM services WHERE user_id = $1 AND desired = 'running' AND id IS DISTINCT FROM $2)::int AS memory_mb,
     (SELECT coalesce(sum(size_mb),0) FROM volumes WHERE user_id = $1)::int AS volumes_mb,
     (SELECT coalesce(sum(image_mb),0) FROM deployments WHERE user_id = $1 AND image_kept)::int AS images_mb,
     (SELECT coalesce(sum(size_mb),0) FROM backups WHERE user_id = $1 AND status = 'done')::int AS backups_mb,
-    (SELECT coalesce(sum(quantity),0) FROM (SELECT quantity FROM usage_events WHERE user_id = $1 AND metric = 'build_minutes' AND window_start >= ${monthStart}
-      UNION ALL SELECT quantity FROM usage_open WHERE user_id = $1 AND metric = 'build_minutes') b)::float AS build_minutes,
-    (SELECT coalesce(sum(quantity),0) FROM usage_events WHERE user_id = $1 AND metric = 'egress_gb' AND window_start >= ${monthStart})::float AS egress_gb,
-    (SELECT coalesce(-sum(amount),0) FROM ledger WHERE user_id = $1 AND kind = 'usage' AND at >= ${monthStart})::float AS spent`,
+    (SELECT coalesce(sum(quantity),0) FROM usage_daily WHERE user_id = $1 AND metric = 'build_minutes' AND day >= ${monthStart})::float AS build_minutes,
+    (SELECT coalesce(sum(quantity),0) FROM usage_daily WHERE user_id = $1 AND metric = 'egress_gb' AND day >= ${monthStart})::float AS egress_gb`,
     [userId, except ?? null],
     db,
   ))!
   return { ...row, disk_mb: row.volumes_mb + row.images_mb + row.backups_mb } as Record<
-    | 'services'
-    | 'domains'
-    | 'memory_mb'
-    | 'volumes_mb'
-    | 'images_mb'
-    | 'backups_mb'
-    | 'disk_mb'
-    | 'build_minutes'
-    | 'egress_gb'
-    | 'spent',
+    'services' | 'domains' | 'memory_mb' | 'volumes_mb' | 'images_mb' | 'backups_mb' | 'disk_mb' | 'build_minutes' | 'egress_gb',
     number
   >
 }

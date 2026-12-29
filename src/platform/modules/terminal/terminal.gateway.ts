@@ -1,9 +1,9 @@
 import type { FastifyRequest } from 'fastify'
-import { config } from '../../core/config.ts'
 import { safeEqual } from '../../core/crypto.ts'
 import { queryMany } from '../../core/database.ts'
-import { findOwned } from '../../core/ownership.ts'
-import { SESSION_COOKIE, findSessionUser } from '../auth/session.ts'
+import { findShared } from '../../core/ownership.ts'
+import { sameOrigin } from '../../core/origin.ts'
+import { findSessionUser, readSession } from '../auth/session.ts'
 import { askAgent, callAgent } from '../servers/agent-hub.ts'
 import { getServerId } from '../services/service.helpers.ts'
 
@@ -12,7 +12,7 @@ export const terminalTickets = new Map<string, { user: string; service: string; 
 export const openTerminals = new Map<string, number>()
 
 export async function handleTerminal(ws: any, req: FastifyRequest) {
-  if (req.headers.origin !== config.publicUrl) return ws.close(4003, 'origine refusée')
+  if (!sameOrigin(req)) return ws.close(4003, 'origine refusée')
   let call: ReturnType<typeof callAgent> | undefined
   let idleTimer: NodeJS.Timeout | undefined
   let user = ''
@@ -46,13 +46,13 @@ export async function handleTerminal(ws: any, req: FastifyRequest) {
       if (user) return
       const ticket = terminalTickets.get(message.ticket)
       terminalTickets.delete(message.ticket)
-      if (!ticket || ticket.until < Date.now() || !safeEqual(ticket.session, req.cookies[SESSION_COOKIE] ?? ''))
+      if (!ticket || ticket.until < Date.now() || !safeEqual(ticket.session, readSession(req) ?? ''))
         return ws.close(4001, 'ticket refusé')
       if ((openTerminals.get(ticket.user) ?? 0) >= 3) return ws.close(4008, '3 terminaux au maximum')
       user = ticket.user
       openTerminals.set(user, (openTerminals.get(user) ?? 0) + 1)
       clearTimeout(first)
-      const service = await findOwned('services', ticket.service, user)
+      const service = await findShared('services', ticket.service, user, 'developer')
       server = await getServerId(service)
       await queryMany('INSERT INTO audit_log(user_id, action, target, ip) VALUES ($1,$2,$3,$4)', [
         user,
@@ -78,10 +78,11 @@ export async function handleTerminal(ws: any, req: FastifyRequest) {
           req.ip,
         ])
       })
-      // La déconnexion ou la suspension ferme aussi le terminal.
+      // La déconnexion, la suspension ou le retrait du projet ferme aussi le terminal.
       check = setInterval(async () => {
         const account = await findSessionUser(ticket.session).catch(() => undefined)
-        if (!account || account.status !== 'active') ws.close(4001, 'session terminée')
+        if (!account || account.status !== 'active') return ws.close(4001, 'session terminée')
+        await findShared('services', ticket.service, user, 'developer').catch(() => ws.close(4001, 'accès retiré'))
       }, 30_000)
       touch()
       call.done.then(

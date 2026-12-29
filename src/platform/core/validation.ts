@@ -1,5 +1,7 @@
 import { HttpError } from './errors.ts'
 
+export const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 export const badRequest = (message: string): never => {
   throw new HttpError(400, message)
 }

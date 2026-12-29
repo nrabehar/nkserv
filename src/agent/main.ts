@@ -3,12 +3,17 @@ import { agentConfig } from './config.ts'
 import { connect, sendSamples } from './connection.ts'
 import { handle, input, stopAllStreams } from './handlers.ts'
 import { initCgroups } from './runtime/cgroups.ts'
+import { applyEgressRules, createBuildNetwork, egressFiltered } from './runtime/egress.ts'
 import { collectMetrics, setLastSample } from './runtime/metrics.ts'
 import { ensureProxy } from './runtime/proxy.ts'
+import { loadProxySettings } from './runtime/proxy-settings.ts'
 
 const info = await initCgroups()
 await cleanupBuilds()
+loadProxySettings()
 await ensureProxy(agentConfig.proxy)
+await createBuildNetwork()
+await applyEgressRules()
 
 const facts = {
   docker: info.ServerVersion,
@@ -18,6 +23,7 @@ const facts = {
   cgroupDriver: info.CgroupDriver,
   userns: JSON.stringify(info.SecurityOptions ?? []).includes('name=userns'),
   os: info.OperatingSystem,
+  egress: egressFiltered(),
 }
 
 let measuring = false

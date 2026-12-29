@@ -12,8 +12,8 @@ export const SESSION_LOST = 'nkserv:session-lost'
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(`/api${path}`, {
     method,
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined ? {} : { 'content-type': body instanceof Blob ? 'application/octet-stream' : 'application/json' },
+    body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
   })
   const data = await response.json().catch(() => ({}))
   if (response.ok) return data as T
@@ -26,5 +26,6 @@ export const api = {
   post: <T = unknown>(path: string, body: unknown = {}) => request<T>('POST', path, body),
   put: <T = unknown>(path: string, body: unknown) => request<T>('PUT', path, body),
   patch: <T = unknown>(path: string, body: unknown) => request<T>('PATCH', path, body),
+  upload: (path: string, chunk: Blob) => request('PUT', path, chunk),
   delete: <T = unknown>(path: string) => request<T>('DELETE', path),
 }

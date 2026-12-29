@@ -3,11 +3,11 @@ import { type ComponentProps, type ReactNode, type SubmitEvent, useId, useState 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { runAction } from '@/lib/feedback'
+import { Combo } from './Combo.tsx'
 
 export type FormValues = Record<string, string>
 
@@ -121,27 +121,22 @@ type SelectProps = Labelled & {
   onValueChange?: (value: string) => void
 }
 
-export function SelectInput({ label, hint, className, options, defaultValue, onValueChange, ...props }: SelectProps) {
+/** Une liste fermée dans laquelle on cherche en tapant. */
+export function SelectInput({ label, hint, className, options, defaultValue, value, name, onValueChange }: SelectProps) {
   const id = useId()
+  const [own, setOwn] = useState(defaultValue ?? options[0]?.value ?? '')
   return (
     <FieldShell id={id} label={label} hint={hint} className={className}>
-      <Select
-        items={options}
-        defaultValue={defaultValue ?? options[0]?.value}
-        onValueChange={(value) => onValueChange?.(String(value))}
-        {...props}
-      >
-        <SelectTrigger id={id} className="w-full data-[size=default]:h-9">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <Combo
+        id={id}
+        name={name}
+        options={options}
+        value={value ?? own}
+        onChange={(next) => {
+          setOwn(next)
+          onValueChange?.(next)
+        }}
+      />
     </FieldShell>
   )
 }
@@ -157,6 +152,14 @@ export function SwitchInput({ label, hint, className, ...props }: Labelled & Com
       <Switch id={id} {...props} />
     </div>
   )
+}
+
+/** Ce qu'un nom de projet, d'environnement ou de service accepte. */
+export const SLUG = {
+  pattern: '[a-z0-9]([a-z0-9\\-]*[a-z0-9])?',
+  maxLength: 32,
+  title: 'Minuscules, chiffres et tirets',
+  required: true,
 }
 
 export const SlugInput = (props: Partial<ComponentProps<typeof TextInput>>) => (

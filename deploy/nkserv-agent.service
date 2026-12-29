@@ -1,0 +1,16 @@
+# L'agent pilote Docker et les cgroups : il tourne en root.
+[Unit]
+Description=nkserv, agent
+After=docker.service nkserv-platform.service
+Requires=docker.service
+
+[Service]
+EnvironmentFile=/etc/nkserv/agent.env
+WorkingDirectory=/var/lib/nkserv-agent
+Environment=NKSERV_AGENT_STATE=/var/lib/nkserv-agent
+ExecStart=@NODE@ /opt/nkserv/src/agent/main.ts
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

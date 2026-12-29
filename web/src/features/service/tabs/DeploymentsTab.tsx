@@ -1,13 +1,13 @@
-import { ArrowLeft, Rocket, RotateCcw, ScrollText, X } from 'lucide-react'
+import { Rocket, RotateCcw, ScrollText, X } from 'lucide-react'
 import { api } from '@/api/client'
 import type { Deployment } from '@/api/types'
 import { confirm } from '@/components/common/confirm'
-import { EmptyState } from '@/components/common/EmptyState'
+import { choicesOf, ListView } from '@/components/common/ListView'
 import { LogViewer } from '@/components/common/LogViewer'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { href } from '@/hooks/useRoute'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { href, navigate } from '@/hooks/useRoute'
 import { runAction } from '@/lib/feedback'
 import { formatAgo, formatDate } from '@/lib/format'
 import { PENDING_STATUSES, TRIGGER_LABELS } from '@/lib/labels'
@@ -15,43 +15,77 @@ import type { TabProps } from '../ServicePage.tsx'
 
 export function DeploymentsTab({ service, reload, item }: TabProps) {
   const opened = service.deployments.find((deployment) => deployment.id === item)
-  if (item)
-    return (
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            render={<a href={href('service', service.id, 'deploiements')} />}
-            nativeButton={false}
-          >
-            <ArrowLeft /> Tous les déploiements
-          </Button>
-          {opened && <StatusBadge status={opened.status} />}
-          {opened?.error && <span className="text-destructive text-sm">{opened.error}</span>}
-        </div>
-        <LogViewer key={item} path={`/deployments/${item}/logs`} name={`${service.name}-deploiement`} />
-      </div>
-    )
-  if (!service.deployments.length)
-    return (
-      <EmptyState
-        icon={Rocket}
-        title="Aucun déploiement"
-        description="Utilisez « Déployer » en haut de la page pour lancer le premier."
-      />
-    )
-
   return (
-    <Card className="gap-0 py-0">
-      <ul>
-        {service.deployments.map((deployment) => (
-          <DeploymentRow key={deployment.id} deployment={deployment} service={service} reload={reload} />
-        ))}
-      </ul>
-    </Card>
+    <>
+      {/* Le détail s'ouvre par-dessus la liste et garde son adresse, qu'on peut partager. */}
+      <Dialog open={!!item} onOpenChange={(open) => !open && navigate('service', service.id, 'deploiements')}>
+        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-6xl">
+          <DialogHeader>
+            <DialogTitle>Déploiement</DialogTitle>
+            <DialogDescription className="flex flex-wrap items-center gap-3">
+              {opened && <StatusBadge status={opened.status} />}
+              {opened && <span>{describe(opened)}</span>}
+              {opened?.error && <span className="text-destructive">{opened.error}</span>}
+            </DialogDescription>
+          </DialogHeader>
+          {item && <LogViewer key={item} path={`/deployments/${item}/logs`} name={`${service.name}-deploiement`} />}
+        </DialogContent>
+      </Dialog>
+      <ListView
+        items={service.deployments}
+        itemKey={(deployment) => deployment.id}
+        search={(deployment) => `${deployment.ref ?? ''} ${deployment.image} ${deployment.error ?? ''}`}
+        empty={{
+          icon: Rocket,
+          title: 'Aucun déploiement',
+          description: 'Utilisez « Déployer » en haut de la page pour lancer le premier.',
+        }}
+        filters={[
+          {
+            label: 'État',
+            options: [
+              { value: 'live', label: 'En ligne' },
+              { value: 'failed', label: 'Échecs' },
+              { value: 'replaced', label: 'Remplacés' },
+              { value: 'canceled', label: 'Annulés' },
+            ],
+            match: (deployment, value) => deployment.status === value,
+          },
+          {
+            label: 'Origine',
+            options: choicesOf(
+              service.deployments,
+              (deployment) => deployment.trigger,
+              (value) => TRIGGER_LABELS[value] ?? value,
+            ),
+            match: (deployment, value) => deployment.trigger === value,
+          },
+        ]}
+        sorts={[
+          { label: 'Les plus récents', compare: (a, b) => b.createdAt.localeCompare(a.createdAt) },
+          { label: 'Les plus anciens', compare: (a, b) => a.createdAt.localeCompare(b.createdAt) },
+        ]}
+      >
+        {(shown) => (
+          <ul>
+            {shown.map((deployment) => (
+              <DeploymentRow key={deployment.id} deployment={deployment} service={service} reload={reload} />
+            ))}
+          </ul>
+        )}
+      </ListView>
+    </>
   )
 }
+
+function duration(start: string, end: string) {
+  const seconds = Math.max(1, Math.round((Date.parse(end) - Date.parse(start)) / 1000))
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`
+}
+
+const describe = (deployment: Deployment) =>
+  `${TRIGGER_LABELS[deployment.trigger] ?? deployment.trigger}, ${formatAgo(deployment.createdAt)}` +
+  (deployment.startedAt && deployment.finishedAt ? `, en ${duration(deployment.startedAt, deployment.finishedAt)}` : '')
 
 type RowProps = { deployment: Deployment } & Pick<TabProps, 'service' | 'reload'>
 
@@ -83,15 +117,15 @@ function DeploymentRow({ deployment, service, reload }: RowProps) {
         {deployment.error && <p className="text-muted-foreground text-xs break-words">{deployment.error}</p>}
       </div>
       <p className="text-muted-foreground text-xs" title={formatDate(deployment.createdAt)}>
-        {TRIGGER_LABELS[deployment.trigger] ?? deployment.trigger}, {formatAgo(deployment.createdAt)}
+        {describe(deployment)}
       </p>
       <div className="flex justify-end gap-1">
-        {PENDING_STATUSES.includes(deployment.status) && (
+        {service.access !== 'viewer' && PENDING_STATUSES.includes(deployment.status) && (
           <Button variant="ghost" size="sm" onClick={cancel}>
             <X /> Annuler
           </Button>
         )}
-        {canRollback && (
+        {service.access !== 'viewer' && canRollback && (
           <Button variant="ghost" size="sm" onClick={rollback}>
             <RotateCcw /> Revenir ici
           </Button>
@@ -102,7 +136,7 @@ function DeploymentRow({ deployment, service, reload }: RowProps) {
           render={<a href={href('service', service.id, 'deploiements', deployment.id)} />}
           nativeButton={false}
         >
-          <ScrollText /> Journal
+          <ScrollText /> Détails
         </Button>
       </div>
     </li>

@@ -1,5 +1,14 @@
 import { cn } from 'cn'
-import { CircleAlert, CircleCheck, CircleDashed, CircleMinus, CirclePause, LoaderCircle, type LucideIcon } from 'lucide-react'
+import {
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  Moon,
+  CircleMinus,
+  CirclePause,
+  LoaderCircle,
+  type LucideIcon,
+} from 'lucide-react'
 
 type Tone = 'success' | 'warning' | 'danger' | 'neutral'
 type Status = { tone: Tone; icon: LucideIcon; label: string; spin?: boolean }
@@ -11,6 +20,10 @@ const bad = (label: string): Status => ({ tone: 'danger', icon: CircleAlert, lab
 const STATUSES: Record<string, Status> = {
   'en marche': good('En marche'),
   déploiement: busy('Déploiement'),
+  pending: busy('À vérifier'),
+  approved: good('Crédité'),
+  rejected: bad('Refusé'),
+  'en veille': { tone: 'neutral', icon: Moon, label: 'En veille' },
   arrêté: { tone: 'neutral', icon: CirclePause, label: 'Arrêté' },
   'jamais déployé': { tone: 'neutral', icon: CircleDashed, label: 'Jamais déployé' },
   'redémarre en boucle': bad('Redémarre en boucle'),
@@ -21,6 +34,7 @@ const STATUSES: Record<string, Status> = {
   building: busy('Construction'),
   deploying: busy('Mise en ligne'),
   failed: bad('Échec'),
+  done: good('Réussie'),
   canceled: { tone: 'neutral', icon: CircleMinus, label: 'Annulé' },
   replaced: { tone: 'neutral', icon: CircleMinus, label: 'Remplacé' },
   active: good('Actif'),

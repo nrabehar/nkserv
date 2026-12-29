@@ -1,10 +1,15 @@
 // Liste fermée des opérations que la plateforme peut demander.
 import { send } from './connection.ts'
-import { createBackup, removeBackup, restoreBackup } from './runtime/backups.ts'
-import { removeProject, removeService, restartService, setServiceRunning } from './runtime/containers.ts'
+import { createBackup, removeBackup, restoreBackup, uploadBackup } from './runtime/backups.ts'
+import { importChunk, importDatabase } from './runtime/database-import.ts'
+import { removeNetwork, removeService, restartService, setServiceRunning } from './runtime/containers.ts'
 import { applyLimits, cancelDeploy, deploy, finishDeploy } from './runtime/deploy.ts'
+import { accessLog, cleanup, diskUsage, listInventory, restartProxy } from './runtime/inventory.ts'
 import { followLogs } from './runtime/logs.ts'
+import { configureProxy } from './runtime/proxy-settings.ts'
+import { runTask } from './runtime/tasks.ts'
 import { openTerminal } from './runtime/terminal.ts'
+import { backupVolume, restoreVolume } from './runtime/volume-backups.ts'
 import { volumeUsage } from './runtime/volumes.ts'
 
 export type StreamInput = { data?: string; cols?: number; rows?: number }
@@ -13,7 +18,7 @@ type Context = { id: string; emit: (data: unknown) => void }
 
 const streams = new Map<string, Stream>()
 
-async function streamLogs(params: { serviceId: string }, { id, emit }: Context) {
+async function streamLogs(params: Parameters<typeof followLogs>[0], { id, emit }: Context) {
   const abort = new AbortController()
   streams.set(id, { stop: () => abort.abort() })
   try {
@@ -32,18 +37,28 @@ async function streamTerminal(params: Parameters<typeof openTerminal>[0], { id, 
 }
 
 const operations: Record<string, (params: any, context: Context) => Promise<unknown>> = {
+  configureProxy,
   deploy: (params, { emit }) => deploy(params, emit),
   cancel: async (params) => cancelDeploy(params.deploymentId),
   finish: finishDeploy,
   setRunning: setServiceRunning,
   restart: restartService,
   removeService,
-  removeProject,
+  removeNetwork,
   applyLimits,
   volumeUsage,
-  backup: createBackup,
-  restore: restoreBackup,
+  backup: (params) => (params.volumeId ? backupVolume(params) : createBackup(params)),
+  restore: (params) => (params.volumeId ? restoreVolume(params) : restoreBackup(params)),
   removeBackup,
+  uploadBackup,
+  importChunk,
+  importDatabase,
+  runTask,
+  containers: listInventory,
+  accessLog,
+  diskUsage,
+  cleanup,
+  restartProxy,
   logs: streamLogs,
   terminal: streamTerminal,
   stopStream: async (params) => streams.get(params.id)?.stop(),

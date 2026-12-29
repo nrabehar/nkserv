@@ -26,6 +26,7 @@ export const serverEnv = {
   NKSERV_BILLING_MS: '2000',
   NKSERV_SAMPLE_MS: '2000',
   NKSERV_VOLUME_MS: '5000',
+  NKSERV_ALERT_AFTER_MS: '4000',
 }
 
 export const docker = (...args: string[]) =>

@@ -7,7 +7,7 @@ import { type ComposeUnit, parseCompose } from '../services/compose.parser.ts'
 export type DeploymentPlan = {
   units: Omit<Unit, 'env'>[]
   composeEnv?: Record<string, Record<string, string>>
-  build?: Omit<BuildSpec, 'token'>
+  builds?: Omit<BuildSpec, 'token' | 'env'>[]
   web?: DeploySpec['web']
 }
 
@@ -22,10 +22,22 @@ export function planDeployment(service: Row, vols: Row[], tagId: string): Deploy
   if (service.kind === 'compose') {
     const units: ComposeUnit[] = parseCompose(decrypt(config.composeEnc), { cpu: 0.25, memoryMb: 128 })
     const front = units.find((u) => u.name === config.webUnit) ?? units.find((u) => u.port)
+    const tag = (unit: ComposeUnit) => `nkserv/${service.id}:${tagId}-${unit.name}`
+    const builds = units
+      .filter((unit) => unit.build)
+      .map((unit) => ({
+        url: config.url,
+        ref: config.branch,
+        root: unit.build!.context,
+        mode: 'dockerfile' as const,
+        dockerfile: unit.build!.dockerfile,
+        tag: tag(unit),
+      }))
     return {
+      builds: builds.length ? builds : undefined,
       units: units.map((unit) => ({
         name: unit.name,
-        image: unit.image,
+        image: unit.build ? tag(unit) : unit.image,
         command: unit.command,
         entrypoint: unit.entrypoint,
         cpu: unit.cpu,
@@ -56,14 +68,16 @@ export function planDeployment(service: Row, vols: Row[], tagId: string): Deploy
     const tag = `nkserv/${service.id}:${tagId}`
     return {
       units: [{ ...base, name: service.name, image: tag, volumes: mounts() }],
-      build: {
-        url: config.url,
-        ref: config.branch,
-        root: config.root ?? '.',
-        mode: config.mode ?? 'auto',
-        dockerfile: config.dockerfile ?? 'Dockerfile',
-        tag,
-      },
+      builds: [
+        {
+          url: config.url,
+          ref: config.branch,
+          root: config.root ?? '.',
+          mode: config.mode ?? 'auto',
+          dockerfile: config.dockerfile ?? 'Dockerfile',
+          tag,
+        },
+      ],
       web,
     }
   }

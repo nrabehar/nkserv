@@ -4,6 +4,7 @@ import { type ContainerState, type Msg, type Sample } from '../../../shared/type
 import { sha256 } from '../../core/crypto.ts'
 import { pool, queryOne } from '../../core/database.ts'
 import { HttpError } from '../../core/errors.ts'
+import { recordLive } from '../metrics/live.ts'
 
 type Socket = {
   send(data: string): void
@@ -27,7 +28,13 @@ export const agentEvents = new EventEmitter<{ samples: [string, Sample[]]; onlin
 
 export const containersByServer = new Map<string, ContainerState[]>()
 
-export const latestSamples = new Map<string, Sample & { cpu: number }>()
+export const latestSamples = new Map<string, Sample & Rates>()
+type Rates = { cpu: number; netIn: number; netOut: number; diskReadRate: number; diskWriteRate: number }
+/** Débit entre deux lectures d'un compteur cumulé, en octets par seconde. */
+const perSecond = (now: number, before: number | undefined, elapsedUsec: number) =>
+  before !== undefined && elapsedUsec > 0 && now >= before ? (now - before) / (elapsedUsec / 1e6) : 0
+const STORE_MS = 4_500
+const storedAt = new Map<string, number>()
 
 // dernière mesure par conteneur
 export const isServerOnline = (serverId: string) => agents.has(serverId)
@@ -75,11 +82,23 @@ export function acceptAgent(ws: Socket) {
             previous && elapsedUsec > 0 && sample.cpuUsec >= previous.cpuUsec
               ? (sample.cpuUsec - previous.cpuUsec) / elapsedUsec
               : 0,
+          netIn: perSecond(sample.rxBytes, previous?.rxBytes, elapsedUsec),
+          netOut: perSecond(sample.txBytes, previous?.txBytes, elapsedUsec),
+          diskReadRate: perSecond(sample.diskRead, previous?.diskRead, elapsedUsec),
+          diskWriteRate: perSecond(sample.diskWrite, previous?.diskWrite, elapsedUsec),
         })
       }
-      agentEvents.emit('samples', serverId, message.samples)
-      if (message.containers.length || !message.samples.length) {
-        containersByServer.set(serverId, message.containers)
+      // Une mesure complète liste les conteneurs ; la dernière mesure avant un retrait ne les liste pas.
+      if (message.containers.length) recordLive(message.samples.map((sample) => latestSamples.get(sample.containerId)!))
+      // La courbe en direct reçoit chaque mesure ; la base n'est sollicitée que toutes les quelques secondes.
+      // Les compteurs sont cumulés : rien n'est perdu entre deux écritures.
+      const full = message.containers.length > 0 || !message.samples.length
+      const due = Date.now() - (storedAt.get(serverId) ?? 0) >= STORE_MS
+      // La dernière mesure d'un conteneur avant son retrait est toujours enregistrée.
+      if (due || !message.containers.length) agentEvents.emit('samples', serverId, message.samples)
+      if (full) containersByServer.set(serverId, message.containers)
+      if (full && due) {
+        storedAt.set(serverId, Date.now())
         agentEvents.emit('containers', serverId)
         void pool.query('UPDATE servers SET last_seen = now() WHERE id = $1', [serverId]).catch(() => {})
         const alive = new Set([...containersByServer.values()].flat().map((c) => c.id))
@@ -93,6 +112,7 @@ export function acceptAgent(ws: Socket) {
     if (agents.get(serverId) === agent) {
       agents.delete(serverId)
       containersByServer.delete(serverId)
+      storedAt.delete(serverId)
     }
     for (const call of agent.calls.values()) call.ko(new AgentLost())
   })
