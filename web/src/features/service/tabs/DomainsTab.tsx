@@ -7,7 +7,6 @@ import { DialogButton } from '@/components/common/DialogButton'
 import { byText, ListView } from '@/components/common/ListView'
 import { FileButton } from '@/components/common/FileButton'
 import { Form, SubmitButton, TextArea } from '@/components/common/Form'
-import { SecretValue } from '@/components/common/SecretValue'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -16,6 +15,7 @@ import { formatDate } from '@/lib/format'
 import type { TabProps } from '../ServicePage.tsx'
 import { SettingList } from '@/components/common/SettingRow'
 import { AddDomainButton } from './AddDomainButton.tsx'
+import { DnsSteps } from './DnsSteps.tsx'
 import { DomainForm } from './DomainDialog.tsx'
 import { Maintenance, Protection, Redirects } from './VisitorOptions.tsx'
 
@@ -175,15 +175,7 @@ function DomainCard({ domain, service, reload }: RowProps) {
           </Button>
         </div>
       )}
-      {domain.record && (
-        <div className="bg-muted/40 grid gap-2 rounded-lg border p-3 text-sm">
-          <p>Chez votre fournisseur DNS, créez un enregistrement TXT, puis cliquez sur « Vérifier ».</p>
-          <span className="text-muted-foreground text-xs">Nom</span>
-          <SecretValue value={domain.record.name} label="Nom de l'enregistrement" />
-          <span className="text-muted-foreground text-xs">Valeur</span>
-          <SecretValue value={domain.record.value} label="Valeur de l'enregistrement" />
-        </div>
-      )}
+      {owner && !domain.platform && <DnsSteps domain={domain} reload={reload} />}
     </li>
   )
 }

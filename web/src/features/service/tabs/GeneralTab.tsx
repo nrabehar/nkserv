@@ -2,6 +2,9 @@ import { Search } from 'lucide-react'
 import { type ComponentType, useEffect, useRef, useState } from 'react'
 import { Panel } from '@/components/common/Panel'
 import { SecretValue } from '@/components/common/SecretValue'
+import { useResource } from '@/hooks/useResource'
+import { LinkedApps } from '../LinkTargets.tsx'
+import { useServiceActions } from '../useServiceActions.tsx'
 import { allows, type Section, SETTINGS } from '../sections.ts'
 import type { TabProps } from '../ServicePage.tsx'
 import { AppSource } from '../source/AppSource.tsx'
@@ -95,10 +98,17 @@ function SourceSection({ service, save, reload }: TabProps) {
   )
 }
 
-function ConnectionSection({ service }: TabProps) {
+function ConnectionSection({ service, reload }: TabProps) {
+  const projects = useResource('/projects')
+  const { link } = useServiceActions(async () => {
+    await Promise.all([reload(), projects.reload()])
+  })
   return (
-    <Panel title="Adresse de connexion" description="Pour les services du même projet. Elle contient le mot de passe.">
-      <SecretValue value={service.connection!} label="Adresse de connexion" secret />
-    </Panel>
+    <div className="grid grid-cols-1 gap-3">
+      <LinkedApps service={service} link={link} />
+      <Panel title="Adresse de connexion" description="Pour les services du même projet. Elle contient le mot de passe.">
+        <SecretValue value={service.connection!} label="Adresse de connexion" secret />
+      </Panel>
+    </div>
   )
 }

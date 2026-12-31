@@ -27,6 +27,7 @@ import {
 import { href, navigate } from '@/hooks/useRoute'
 import { runAction } from '@/lib/feedback'
 import { KIND_LABELS } from '@/lib/labels'
+import { LinkMenuItems } from './LinkTargets.tsx'
 import { isRunning, mainDomain } from './service-state.ts'
 import { useServiceActions } from './useServiceActions.tsx'
 
@@ -111,6 +112,7 @@ export function ServiceHeader({ service, reload }: Props) {
                 <DropdownMenuSeparator />
               </>
             )}
+            {service.access !== 'viewer' && <LinkMenuItems service={service} link={actions.link} />}
             {service.access === 'owner' && (
               <>
                 <DropdownMenuItem onClick={() => actions.duplicate(service)}>

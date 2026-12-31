@@ -1,8 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { randomUUID } from 'node:crypto'
-import { resolveTxt } from 'node:dns/promises'
 import { config } from '../../core/config.ts'
-import { encrypt, randomToken, safeEqual } from '../../core/crypto.ts'
+import { encrypt, randomToken } from '../../core/crypto.ts'
 import { queryMany, queryOne, transaction } from '../../core/database.ts'
 import { HttpError } from '../../core/errors.ts'
 import { type ApiRequest } from '../../core/http.ts'
@@ -14,6 +13,7 @@ import { parseCertificate } from './certificate.ts'
 import { appsDomainOf } from '../servers/apps-domain.ts'
 import { getServerId } from '../services/service.helpers.ts'
 import { parseHostname } from './hostname.ts'
+import { dnsState, isProved, markVerified } from './verification.service.ts'
 import { composeTargets, parseRoute } from './route.input.ts'
 import { isConfigured } from '../services/service.input.ts'
 
@@ -118,23 +118,15 @@ export async function domainsRoutes(app: FastifyInstance) {
     return { ok: true }
   })
 
+  app.get<ApiRequest>('/api/domains/:id/dns', async (req) => dnsState(await findOwned('domains', req.params.id, req.user.id)))
+
   app.post<ApiRequest>('/api/domains/:id/verify', async (req) => {
     const domain = await findOwned('domains', req.params.id, req.user.id)
-    const txt = await resolveTxt(`_nkserv.${domain.hostname}`).catch(() => [] as string[][])
-    if (!domain.verified && !txt.some((t) => safeEqual(t.join(''), domain.token)))
-      throw new HttpError(409, 'Enregistrement TXT introuvable. La propagation DNS peut prendre du temps.')
-    if (!domain.verified)
-      await transaction(async (db) => {
-        // La preuve la plus récente l'emporte sur un ancien propriétaire, et vaut pour tous les chemins.
-        await db.query('UPDATE domains SET verified = false WHERE hostname = $1 AND user_id <> $2', [
-          domain.hostname,
-          domain.user_id,
-        ])
-        await db.query('UPDATE domains SET verified = true WHERE hostname = $1 AND user_id = $2', [
-          domain.hostname,
-          domain.user_id,
-        ])
-      })
+    if (!domain.verified) {
+      if (!(await isProved(domain)))
+        throw new HttpError(409, 'Enregistrement TXT introuvable. La propagation DNS peut prendre du temps.')
+      await markVerified(domain)
+    }
     await audit(req, 'domaine.verifier', domain.id)
     return { ok: true }
   })

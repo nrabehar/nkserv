@@ -116,6 +116,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'service.lire-depot': 'Fichier Compose lu dans le dépôt',
   'service.redirections': 'Redirections du site',
   'service.fichiers': 'Fichiers de configuration',
+  'service.relier': 'Base reliée à une application',
   'service.creer': 'Service créé',
   'service.deployer': 'Déploiement demandé',
   'service.modifier': 'Service modifié',

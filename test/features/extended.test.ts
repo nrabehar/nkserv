@@ -718,6 +718,28 @@ describe('veille, sessions, nommage et suppression de compte', { concurrency: 1 
     await rename(former)
   })
 
+  test('relie une base à une application, une seule fois et dans le même environnement', async () => {
+    const app = await stack.createService({
+      kind: 'image',
+      name: 'reliee',
+      image: 'traefik/whoami:v1.11',
+      port: 80,
+      deploy: false,
+    })
+    const base = await stack.createService({ kind: 'database', name: 'reserve', engine: 'postgres', deploy: false })
+    const link = (id: string, databaseId: string) => stack.demo.request('POST', `/api/services/${id}/link`, { databaseId })
+    const first = await link(app.id, base.id)
+    assert.deepEqual(first.body, { variable: 'DATABASE_URL', deployment: null })
+    assert.equal((await link(app.id, base.id)).body.variable, 'DATABASE_URL')
+    const { env } = await stack.service(app.id)
+    assert.deepEqual(env, { DATABASE_URL: (await stack.service(base.id)).connection })
+    assert.equal((await link(base.id, app.id)).status, 400)
+    // Un autre compte ne relie rien ici.
+    assert.equal((await stack.admin.request('POST', `/api/services/${app.id}/link`, { databaseId: base.id })).status, 404)
+    await stack.remove(app.id)
+    await stack.remove(base.id)
+  })
+
   test('donne une adresse dès que la source est connue, et trouve le port écouté', async () => {
     const domains = async (id: string) => (await stack.service(id)).domains
     const later = await stack.demo.expect('POST', `/api/projects/${stack.projectId}/services`, {

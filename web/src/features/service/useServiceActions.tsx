@@ -40,6 +40,17 @@ export function useServiceActions(reload: () => Promise<unknown>) {
       await reload()
       return deployment
     },
+    /** Relie une base et une application, quel que soit le sens du geste. */
+    link: async (one: Pick<ServiceSummary, 'id' | 'kind'>, other: Pick<ServiceSummary, 'id' | 'kind'>) => {
+      const [app, database] = one.kind === 'database' ? [other, one] : [one, other]
+      await runAction(async () => {
+        const done = await api.post<{ variable: string; deployment: string | null }>(`/services/${app.id}/link`, {
+          databaseId: database.id,
+        })
+        notify(`Reliée par ${done.variable}${done.deployment ? ' : l’application redémarre avec' : ''}`)
+      })
+      await reload()
+    },
     remove: async (service: Target) => {
       const accepted = await confirm({
         title: `Supprimer ${service.name} ?`,

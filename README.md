@@ -76,6 +76,8 @@ Un Dockerfile du dépôt les demande avec `ARG NOM`, et la valeur reste alors da
   (sans nom de domaine à vous, sous `<adresse>.sslip.io`).
 - **Mise en ligne** : choisir un modèle, une image ou un dépôt suffit. Le premier projet, l’adresse et le premier
   déploiement suivent tout seuls, et nkserv trouve le port si l’application n’écoute pas sur celui prévu.
+- **Relier une base** : clic droit sur une carte, « Relier à… ». L’application reçoit l’adresse et redémarre avec.
+- **Votre domaine** : nkserv donne les enregistrements DNS à créer, les relit tout seul et prévient quand c’est bon.
 - **Domaines** : page de maintenance, redirections de chemins, et envoi des autres adresses vers l’adresse principale.
 - **Registres privés** : la page Intégrations enregistre les identifiants utilisés pour télécharger les images.
 - **Conseils de ressources** : l’aperçu d’un service propose une taille d’après la consommation mesurée. Il faut une

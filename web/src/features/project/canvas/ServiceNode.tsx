@@ -21,6 +21,7 @@ import { StatusBadge } from '@/components/common/StatusBadge'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { isRunning } from '@/features/service/service-state'
+import { LinkMenuItems } from '@/features/service/LinkTargets'
 import type { useServiceActions } from '@/features/service/useServiceActions'
 import { formatMb, formatShare } from '@/lib/format'
 import { HEADER_HEIGHT, NODE_WIDTH, USAGE_HEIGHT, VOLUME_HEIGHT } from './layout.ts'
@@ -104,6 +105,7 @@ export function ServiceNode({ service, access, selected, uses, actions, onOpen }
             {running ? <RotateCw /> : <Play />} {running ? 'Redémarrer' : 'Démarrer'}
           </DropdownMenuItem>
         )}
+        {access !== 'viewer' && <LinkMenuItems service={service} link={actions.link} />}
         {service.url && (
           <DropdownMenuItem onClick={() => window.open(service.url!, '_blank', 'noreferrer')}>
             <ExternalLink /> Ouvrir le site

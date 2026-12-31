@@ -3,6 +3,7 @@ import { queryMany } from './core/database.ts'
 import { enforceSubscriptions } from './modules/billing/subscription.service.ts'
 import { ingestSamples } from './modules/billing/usage.ts'
 import { discardFailedBackups, runScheduledBackups } from './modules/databases/backups.service.ts'
+import { verifyPendingDomains } from './modules/domains/verification.service.ts'
 import { wakeQueue } from './modules/deployments/deployment.queue.ts'
 import { cancelAbandoned } from './modules/deployments/deployment.service.ts'
 import { watchOutages } from './modules/notifications/outage-watch.ts'
@@ -67,6 +68,7 @@ export function startJobs(): () => void {
     every('volumes', interval('NKSERV_VOLUME_MS', 120_000), checkVolumes),
     every('sauvegardes', interval('NKSERV_BACKUP_CHECK_MS', 60_000), runScheduledBackups),
     every('veille', interval('NKSERV_SLEEP_MS', 60_000), sleepIdleServices),
+    every('domaines', interval('NKSERV_DOMAIN_CHECK_MS', 60_000), () => verifyPendingDomains()),
     every('tâches', 20_000, () => runDueTasks()),
     every('ménage', 3_600_000, purgeExpired),
   ]
