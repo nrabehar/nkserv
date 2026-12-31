@@ -116,7 +116,10 @@ export function parseServiceInput(
 const volumeSize = (value: unknown) => parseInteger(value ?? 1024, 'Taille du volume (Mo)', 16, 10485760)
 
 /** Dépôt où le fichier Compose est suivi. Un `composePath` vide revient au fichier saisi. */
-function followed(body: any, current: ServiceConfig): Pick<ServiceConfig, 'url' | 'branch' | 'composePath' | 'volumeSizeMb'> | undefined {
+function followed(
+  body: any,
+  current: ServiceConfig,
+): Pick<ServiceConfig, 'url' | 'branch' | 'composePath' | 'volumeSizeMb'> | undefined {
   const path = body.composePath ?? current.composePath
   if (!path) return undefined
   return {

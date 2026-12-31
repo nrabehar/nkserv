@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import './env.ts'
-const { parseCompose, readCompose } = await import('../../src/platform/modules/services/compose.parser.ts')
+const { frontUnit, parseCompose, readCompose } = await import('../../src/platform/modules/services/compose.parser.ts')
 const { mountedFiles } = await import('../../src/platform/modules/services/compose.repository.ts')
 const p = (s: string) => parseCompose(s, { cpu: 0.25, memoryMb: 128 })
 const svc = (extra: string) => `services:\n  web:\n    image: nginx\n    ${extra}\n`
@@ -146,4 +146,13 @@ test('les fichiers montés depuis le dépôt vont à leur conteneur, sans sortir
   ])
   assert.throws(() => mountedFiles('deploy/compose.yml', read('../../x:/x'), files), /sort du dépôt/)
   assert.throws(() => mountedFiles('deploy/compose.yml', read('./absent:/x'), files), /absent/)
+})
+
+test('les visiteurs vont au port publié, pas à la base qui expose le sien', () => {
+  const units = p(
+    'services:\n  web: { image: nginx, ports: ["80:80"], depends_on: [db] }\n  db: { image: postgres, expose: [5432] }\n  admin: { image: x, ports: ["8081:8081"] }\n',
+  )
+  assert.equal(units[0]!.name, 'db')
+  assert.equal(frontUnit(units)?.name, 'web')
+  assert.equal(frontUnit(p('services:\n  a: { image: x, expose: [3000] }\n'))?.name, 'a')
 })

@@ -138,7 +138,7 @@ export type ServiceDetail = ServiceSummary & {
   hook?: { url: string; secret: string }
   domains: Domain[]
   /** Conteneurs d'un fichier Compose et leur port déclaré. */
-  targets: { name: string; port: number | null }[]
+  targets: { name: string; port: number | null; front: boolean }[]
   volumes: Volume[]
   backups: Backup[]
   deployments: Deployment[]

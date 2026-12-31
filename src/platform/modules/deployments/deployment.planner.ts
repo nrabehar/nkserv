@@ -2,7 +2,7 @@ import { type BuildSpec, type DeploySpec, type Unit } from '../../../shared/type
 import { type Row } from '../../core/database.ts'
 import { repositoryFile } from '../services/repository-path.ts'
 import { ENGINES } from '../databases/engines.ts'
-import { type ComposeUnit, storedUnits } from '../services/compose.parser.ts'
+import { type ComposeUnit, frontUnit, storedUnits } from '../services/compose.parser.ts'
 
 export type DeploymentPlan = {
   units: Omit<Unit, 'env'>[]
@@ -23,7 +23,7 @@ export function planDeployment(service: Row, vols: Row[], tagId: string): Deploy
   const web = config.port ? { unit: service.name, port: config.port, path: config.healthPath ?? '/' } : undefined
   if (service.kind === 'compose') {
     const { units, ignored }: { units: ComposeUnit[]; ignored: string[] } = storedUnits(service)
-    const front = units.find((u) => u.name === config.webUnit) ?? units.find((u) => u.port)
+    const front = units.find((u) => u.name === config.webUnit) ?? frontUnit(units)
     const tag = (unit: ComposeUnit) => `nkserv/${service.id}:${tagId}-${unit.name}`
     const builds = units
       .filter((unit) => unit.build)

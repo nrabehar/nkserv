@@ -28,6 +28,7 @@ import { githubLoginRoutes } from './modules/auth/github.routes.ts'
 import { registriesRoutes } from './modules/account/registries.routes.ts'
 import { sleepRoutes } from './modules/services/sleep.routes.ts'
 import { filesRoutes } from './modules/services/files.routes.ts'
+import { composeRoutes } from './modules/services/compose.routes.ts'
 import { copyRoutes } from './modules/services/copy.routes.ts'
 import { trafficRoutes } from './modules/domains/traffic.routes.ts'
 import { projectsRoutes } from './modules/projects/projects.routes.ts'
@@ -60,6 +61,7 @@ const privateModules = [
   registriesRoutes,
   copyRoutes,
   filesRoutes,
+  composeRoutes,
   sleepRoutes,
   trafficRoutes,
   projectEnvRoutes,

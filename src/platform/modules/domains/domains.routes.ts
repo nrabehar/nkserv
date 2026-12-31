@@ -28,7 +28,7 @@ export async function domainsRoutes(app: FastifyInstance) {
       throw new HttpError(409, 'Enregistrez d’abord la source : le domaine doit mener à un conteneur connu')
     if (service.kind === 'compose') {
       const targets = composeTargets(service)
-      const front = targets.find((t) => t.name === service.config.webUnit) ?? targets.find((t) => t.port)
+      const front = targets.find((target) => target.front)
       const chosen = targets.find((t) => t.name === route.unit) ?? front
       if (!chosen) return badRequest('Choisissez le conteneur qui reçoit les visiteurs')
       route.unit = chosen.name

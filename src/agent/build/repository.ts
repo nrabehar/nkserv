@@ -1,6 +1,8 @@
 // Lecture de quelques fichiers d'un dépôt, dans le même conteneur jetable et fermé que les constructions.
 import { randomUUID } from 'node:crypto'
 import type { Limits } from '../../shared/types.ts'
+import { agentConfig } from '../config.ts'
+import { ensureImage } from '../docker/ensure-image.ts'
 import { BuildContainer } from './build-container.ts'
 import { createBuildLog } from './build-log.ts'
 import { fetchSource, SOURCE_DIR } from './source.ts'
@@ -13,6 +15,8 @@ type Request = { userId: string; url: string; ref: string; token?: string; paths
 
 /** Chaque chemin demandé est un fichier, ou un dossier dont tous les fichiers sont renvoyés. */
 export async function readRepository(request: Request): Promise<{ path: string; content: string }[]> {
+  // Hors du délai de lecture : le premier téléchargement dépend du réseau du serveur.
+  await ensureImage(agentConfig.builderImage, AbortSignal.timeout(agentConfig.pullTimeoutSec * 1000))
   const id = randomUUID()
   const guard = new AbortController()
   const timer = setTimeout(() => guard.abort(new Error('Lecture du dépôt trop longue')), TIMEOUT)

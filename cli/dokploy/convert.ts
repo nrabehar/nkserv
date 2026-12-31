@@ -24,6 +24,8 @@ export type Plan = {
   notes: string[]
   /** Projet Docker Compose dont les volumes sont à chercher sur le serveur. */
   project?: string
+  /** Le dépôt a pu être lu par nkserv : ses volumes existent. */
+  read?: boolean
   /** Données laissées de côté : le service existait déjà. */
   kept?: boolean
   /** Raison pour laquelle le service ne peut pas être repris. */

@@ -1,6 +1,7 @@
 import { cleanupBuilds } from './build/cleanup.ts'
 import { agentConfig } from './config.ts'
 import { connect, sendSamples } from './connection.ts'
+import { ensureImage } from './docker/ensure-image.ts'
 import { handle, input, stopAllStreams } from './handlers.ts'
 import { initCgroups } from './runtime/cgroups.ts'
 import { applyEgressRules, createBuildNetwork, egressFiltered } from './runtime/egress.ts'
@@ -17,6 +18,8 @@ await cleanupBuilds()
 loadProxySettings()
 await ensureProxy(agentConfig.proxy)
 await createBuildNetwork()
+// Sans attendre : la première construction n'aura pas à la télécharger.
+void ensureImage(agentConfig.builderImage).catch((error) => console.error(error.message))
 
 const facts = {
   docker: info.ServerVersion,

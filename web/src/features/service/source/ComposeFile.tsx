@@ -1,25 +1,36 @@
 import { useState } from 'react'
 import { FileButton } from '@/components/common/FileButton'
-import { SelectInput, SwitchInput, TextArea, TextInput } from '@/components/common/Form'
+import { api } from '@/api/client'
+import { type FormValues, SelectInput, SwitchInput, TextArea, TextInput } from '@/components/common/Form'
 import { COMPOSE_TEMPLATES } from '@/features/new-service/presets'
+import { notify } from '@/lib/feedback'
 import { randomSecret } from '@/lib/suggest'
 import { SettingsForm, toChanges } from '../SettingsForm.tsx'
 import type { TabProps } from '../ServicePage.tsx'
 import { GitFields } from './GitFields.tsx'
 
-type Props = Pick<TabProps, 'service' | 'save'>
+type Props = Pick<TabProps, 'service' | 'save' | 'reload'>
 const usesRepository = (compose: string) => /^\s+build\s*:/m.test(compose)
 const OWN = 'Mon fichier'
 const OPTIONS = [...COMPOSE_TEMPLATES.map((template) => template.label), OWN].map((value) => ({ value, label: value }))
 
 /** Le fichier est écrit ici, ou suivi dans un dépôt et relu à chaque déploiement. */
-export function ComposeFile({ service, save }: Props) {
+export function ComposeFile({ service, save, reload }: Props) {
   const [followed, setFollowed] = useState(!!service.config.composePath)
+  const submit = async (values: FormValues) => {
+    await save({ ...toChanges(values), ...(followed ? {} : { composePath: '' }) })
+    // Lu tout de suite : une erreur se voit ici, et les conteneurs sont connus pour les domaines.
+    if (followed) {
+      await api.post(`/services/${service.id}/compose/read`, {})
+      notify('Fichier lu dans le dépôt')
+      await reload()
+    }
+  }
   return (
     <SettingsForm
       title="Fichier Compose"
       description="Chaque conteneur garde les limites indiquées dans le fichier."
-      onSubmit={(values) => save({ ...toChanges(values), ...(followed ? {} : { composePath: '' }) })}
+      onSubmit={submit}
     >
       <SwitchInput
         label="Suivre un dépôt Git"

@@ -23,7 +23,7 @@ export function GeneralTab({ service, reload, save }: TabProps) {
       {source && (
         <div className="grid gap-4">
           {service.kind === 'compose' ? (
-            <ComposeFile service={service} save={save} />
+            <ComposeFile service={service} save={save} reload={reload} />
           ) : (
             <AppSource service={service} save={save} />
           )}

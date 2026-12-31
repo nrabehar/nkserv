@@ -1,7 +1,8 @@
 // Conteneur BuildKit sans root, jetable et plafonné : un par build.
 import type { DeploySpec } from '../../shared/types.ts'
 import { agentConfig } from '../config.ts'
-import { dockerApi, dockerRequest, ignoreMissing, readText } from '../docker/client.ts'
+import { dockerApi, ignoreMissing } from '../docker/client.ts'
+import { ensureImage } from '../docker/ensure-image.ts'
 import { execInContainer } from '../docker/exec.ts'
 import { setUserCap } from '../runtime/cgroups.ts'
 import { BUILD_NETWORK, createBuildNetwork } from '../runtime/egress.ts'
@@ -47,7 +48,7 @@ export class BuildContainer {
       memoryMb: limits.buildMemoryMb * limits.concurrentBuilds,
       pids: MAX_PROCESSES * limits.concurrentBuilds,
     })
-    await ensureBuilderImage(signal)
+    await ensureImage(agentConfig.builderImage, signal)
     await createBuildNetwork()
     container.cache = takeCache(spec.userId)
     await dockerApi('POST', `/containers/create?name=${container.name}`, {
@@ -139,14 +140,5 @@ export class BuildContainer {
     await dockerApi('DELETE', `/containers/nk-build-${deploymentId}?force=1&v=1`)
       .catch(ignoreMissing)
       .catch((error) => console.error('nettoyage du build :', error.message))
-  }
-}
-
-async function ensureBuilderImage(signal: AbortSignal) {
-  const image = agentConfig.builderImage
-  try {
-    await dockerApi('GET', `/images/${image}/json`)
-  } catch {
-    await readText(await dockerRequest('POST', `/images/create?fromImage=${encodeURIComponent(image)}`, { signal }))
   }
 }

@@ -23,6 +23,8 @@ export type ComposeUnit = {
   binds: { from: string; path: string }[]
   dependsOn: string[]
   port?: number
+  /** Le port est dans « ports », pas seulement dans « expose ». */
+  published: boolean
 }
 
 const TOP = ['version', 'name', 'services', 'volumes', 'secrets', 'configs']
@@ -237,6 +239,7 @@ export function readCompose(text: unknown, defaults: ComposeOptions): { units: C
       binds,
       dependsOn: deps,
       port: ports[0],
+      published: list(service.ports, 'ports').length > 0,
     }
   })
   return { units: sortUnits(units), ignored }
@@ -249,6 +252,12 @@ function sharedFile(declared: unknown, name: string, kind: string): string {
   only(entry, ['file'], `${kind}.${name}`)
   const file = String(entry.file ?? '')
   return !file || /^[/~]/.test(file) ? badRequest(`Compose : ${kind}.${name} doit désigner un fichier du dépôt`) : file
+}
+
+/** Le conteneur qui reçoit les visiteurs, si rien n'est choisi : un port 80 publié, sinon un port publié, sinon un port. */
+export const frontUnit = (units: ComposeUnit[]): ComposeUnit | undefined => {
+  const published = units.filter((unit) => unit.published)
+  return published.find((unit) => unit.port === 80) ?? published[0] ?? units.find((unit) => unit.port)
 }
 
 export function sortUnits<T extends { name: string; dependsOn: string[] }>(units: T[]): T[] {

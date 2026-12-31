@@ -317,6 +317,13 @@ async function migrateService(
         deploy: plan.kind === 'database',
       })
     ).id
+    if (plan.project)
+      try {
+        await nkserv.send('POST', `/services/${id}/compose/read`, {})
+        plan.read = true
+      } catch (error) {
+        plan.notes.push(`dépôt non lu : ${(error as Error).message}. Régler la source, déployer, puis --donnees --ecraser`)
+      }
     await addExtras(nkserv, plan, id, targets)
     for (const domain of plan.domains)
       try {
@@ -339,11 +346,7 @@ async function migrateService(
   // Une seconde copie effacerait ce qui a été écrit depuis dans nkserv.
   if (present && !options.overwrite) return void (plan.kept = plan.data.length > 0 && plan.database?.engine !== 'redis')
   if (plan.kind === 'database') return copyDatabase(nkserv, plan, id)
-  if (plan.project && !present) {
-    if (plan.data.length)
-      plan.notes.push('déployer le service une fois, puis relancer avec --donnees --ecraser pour copier ses volumes')
-    return
-  }
+  if (plan.project && !present && !plan.read) return
   const { volumes } = await nkserv.send('GET', `/services/${id}`)
   for (const { volume, source } of plan.data)
     try {

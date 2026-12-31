@@ -14,7 +14,7 @@ type Props = Pick<TabProps, 'service' | 'reload'> & { domain?: Domain; done: () 
 export function DomainForm({ service, reload, domain, done }: Props) {
   const { targets } = service
   const [hostname, setHostname] = useState('')
-  const front = targets.find((target) => target.port) ?? targets[0]
+  const front = targets.find((target) => target.front) ?? targets[0]
   const [unit, setUnit] = useState(domain?.unit ?? front?.name ?? service.name)
   const portOf = (name: string) => (targets.length ? targets.find((target) => target.name === name)?.port : service.config.port)
   // Le champ montre toujours le port qui recevra les visiteurs.
