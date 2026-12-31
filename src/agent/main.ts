@@ -9,11 +9,12 @@ import { ensureProxy } from './runtime/proxy.ts'
 import { loadProxySettings } from './runtime/proxy-settings.ts'
 
 const info = await initCgroups()
+// En premier : après un redémarrage du serveur, Docker a déjà relancé les applications.
+await applyEgressRules()
 await cleanupBuilds()
 loadProxySettings()
 await ensureProxy(agentConfig.proxy)
 await createBuildNetwork()
-await applyEgressRules()
 
 const facts = {
   docker: info.ServerVersion,

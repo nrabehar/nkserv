@@ -31,15 +31,28 @@ export async function reconcileServer(serverId: string) {
     recentActions.set(key, Date.now())
     await action().catch((e) => console.error('rapprochement', key, e.message))
   }
+  // Une version en échec encore présente est retirée avant tout démarrage : deux versions partageraient les volumes.
+  const others = real.filter((c) => !want.some((s) => s.current_deployment === c.deploymentId)).map((c) => c.deploymentId)
+  const failed = others.length
+    ? await queryMany("SELECT id, service_id FROM deployments WHERE id = ANY($1) AND status IN ('failed','canceled')", [
+        [...new Set(others)],
+      ])
+    : []
   for (const service of want) {
-    if (service.busy || !service.current_deployment) continue
+    if (service.busy) continue
+    const leftovers = failed.filter((deployment) => deployment.service_id === service.id)
+    for (const { id } of leftovers)
+      await act(`échec:${id}`, () => askAgent(serverId, 'removeDeployment', { serviceId: service.id, deploymentId: id }))
+    if (leftovers.length || !service.current_deployment) continue
     const mine = real.filter((c) => c.deploymentId === service.current_deployment)
     const shouldRun = service.desired === 'running' && !service.asleep && service.user_status === 'active'
     if (!shouldRun && real.some((c) => c.serviceId === service.id && c.state !== 'exited'))
       await act(`stop:${service.id}`, () => askAgent(serverId, 'setRunning', { serviceId: service.id, run: false }))
     else if (shouldRun && !mine.length) await act(`absent:${service.id}`, () => redeploy(service))
     else if (shouldRun && mine.some((c) => c.state === 'exited' || c.state === 'created'))
-      await act(`start:${service.id}`, () => askAgent(serverId, 'setRunning', { serviceId: service.id, run: true }))
+      await act(`start:${service.id}`, () =>
+        askAgent(serverId, 'setRunning', { serviceId: service.id, run: true, deploymentId: service.current_deployment }),
+      )
   }
   for (const id of new Set(real.map((c) => c.serviceId)))
     if (!want.some((s) => s.id === id))

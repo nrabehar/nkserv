@@ -3,6 +3,7 @@ import { dockerApi, ignoreMissing, withQuery } from '../docker/client.ts'
 import { onLast, sampleContainer } from './metrics.ts'
 import { networkName, volumeName } from './names.ts'
 import { PROXY_CONTAINER, repairProxyPort } from './proxy.ts'
+import { appCaps } from './user-caps.ts'
 
 export const listContainers = (serviceId: string, all = true) =>
   dockerApi<any[]>('GET', withQuery('/containers/json', { all, filters: { label: [`nkserv.service=${serviceId}`] } }))
@@ -39,18 +40,25 @@ export async function removeContainer(id: string) {
   await dockerApi('DELETE', `/containers/${id}?force=1&v=1`).catch(ignoreMissing)
 }
 
-export async function setServiceRunning(params: { serviceId: string; run: boolean }) {
-  for (const container of await listContainers(params.serviceId)) {
+/** Les conteneurs d'une version. Une autre version encore présente ne doit pas repartir sur les mêmes volumes. */
+const versionContainers = async (serviceId: string, deploymentId?: string) =>
+  (await listContainers(serviceId)).filter((c) => !deploymentId || c.Labels['nkserv.deployment'] === deploymentId)
+
+/** `deploymentId` : la version à démarrer. Un arrêt vaut pour toutes. */
+export async function setServiceRunning(params: { serviceId: string; run: boolean; deploymentId?: string }) {
+  const containers = await versionContainers(params.serviceId, params.run ? params.deploymentId : undefined)
+  for (const container of containers) {
     if (!params.run) {
       const sample = await sampleContainer(container.Id).catch(() => null)
       if (sample) onLast([sample])
     }
     await dockerApi('POST', `/containers/${container.Id}/${params.run ? 'start' : 'stop?t=10'}`).catch(ignoreMissing)
   }
+  if (params.run && containers[0]) await appCaps.reapply(containers[0].Labels['nkserv.user'])
 }
 
-export async function restartService(params: { serviceId: string }) {
-  for (const container of await listContainers(params.serviceId))
+export async function restartService(params: { serviceId: string; deploymentId?: string }) {
+  for (const container of await versionContainers(params.serviceId, params.deploymentId))
     await dockerApi('POST', `/containers/${container.Id}/restart?t=10`)
 }
 

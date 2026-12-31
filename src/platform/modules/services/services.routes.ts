@@ -319,9 +319,10 @@ export async function servicesRoutes(app: FastifyInstance) {
         ])
       })
     else await queryMany("UPDATE services SET desired = 'stopped', asleep = false WHERE id = $1", [service.id])
+    const deploymentId = service.current_deployment ?? undefined
     await (action === 'restart'
-      ? askAgent(serverId, 'restart', { serviceId: service.id })
-      : askAgent(serverId, 'setRunning', { serviceId: service.id, run: action === 'start' }))
+      ? askAgent(serverId, 'restart', { serviceId: service.id, deploymentId })
+      : askAgent(serverId, 'setRunning', { serviceId: service.id, run: action === 'start', deploymentId }))
     await audit(req, `service.${action}`, service.id)
     return { ok: true }
   })

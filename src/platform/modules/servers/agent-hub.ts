@@ -34,6 +34,8 @@ type Rates = { cpu: number; netIn: number; netOut: number; diskReadRate: number;
 const perSecond = (now: number, before: number | undefined, elapsedUsec: number) =>
   before !== undefined && elapsedUsec > 0 && now >= before ? (now - before) / (elapsedUsec / 1e6) : 0
 const STORE_MS = 4_500
+/** Messages gardés pendant la vérification du jeton. */
+const MAX_EARLY = 16
 const storedAt = new Map<string, number>()
 
 // dernière mesure par conteneur
@@ -42,9 +44,16 @@ export const isServerOnline = (serverId: string) => agents.has(serverId)
 export function acceptAgent(ws: Socket) {
   let serverId = ''
   let agent: Agent | undefined
+  // L'agent envoie ses mesures juste après son jeton, sans attendre de réponse.
+  let early: Buffer[] | undefined
+  let closed = false
   const kill = setTimeout(() => ws.close(4001, 'identification attendue'), 5000)
-  ws.on('error', () => {})
-  ws.on('message', async (raw: Buffer) => {
+  const receive = async (raw: Buffer) => {
+    if (!agent && early) {
+      if (early.length >= MAX_EARLY) ws.close(4002, 'trop de messages')
+      else early.push(raw)
+      return
+    }
     let message: Msg
     try {
       message = JSON.parse(raw.toString())
@@ -53,18 +62,22 @@ export function acceptAgent(ws: Socket) {
     }
     if (!agent) {
       if (message.t !== 'hello' || typeof message.token !== 'string') return ws.close(4001, 'refusé')
+      early = []
       const server = await queryOne(
         'UPDATE servers SET info = $2, last_seen = now() WHERE token_hash = $1 AND enabled RETURNING id',
         [sha256(message.token), JSON.stringify(message.info)],
       )
       clearTimeout(kill)
+      if (closed) return
       if (!server) return ws.close(4001, 'refusé')
       serverId = server.id
       agent = { ws, calls: new Map() }
       const old = agents.get(serverId)
       agents.set(serverId, agent)
       old?.ws.close(4000, 'remplacé')
-      return void agentEvents.emit('online', serverId)
+      agentEvents.emit('online', serverId)
+      for (const waiting of early) await receive(waiting)
+      return
     }
     if (message.t === 'res') {
       const call = agent.calls.get(message.id)
@@ -105,8 +118,17 @@ export function acceptAgent(ws: Socket) {
         for (const id of latestSamples.keys()) if (!alive.has(id)) latestSamples.delete(id)
       }
     }
+  }
+  ws.on('error', () => {})
+  ws.on('message', (raw: Buffer) => {
+    // Base injoignable : l'agent se reconnectera.
+    receive(raw).catch((error) => {
+      console.error('agent :', error.message)
+      ws.close(1011, 'erreur interne')
+    })
   })
   ws.on('close', () => {
+    closed = true
     clearTimeout(kill)
     if (!agent) return
     if (agents.get(serverId) === agent) {

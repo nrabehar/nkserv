@@ -3,7 +3,7 @@ import { send } from './connection.ts'
 import { createBackup, removeBackup, restoreBackup, uploadBackup } from './runtime/backups.ts'
 import { importChunk, importDatabase } from './runtime/database-import.ts'
 import { removeNetwork, removeService, restartService, setServiceRunning } from './runtime/containers.ts'
-import { applyLimits, cancelDeploy, deploy, finishDeploy } from './runtime/deploy.ts'
+import { applyLimits, cancelDeploy, deploy, finishDeploy, removeDeployment } from './runtime/deploy.ts'
 import { accessLog, cleanup, diskUsage, listInventory, restartProxy } from './runtime/inventory.ts'
 import { followLogs } from './runtime/logs.ts'
 import { configureProxy } from './runtime/proxy-settings.ts'
@@ -44,6 +44,7 @@ const operations: Record<string, (params: any, context: Context) => Promise<unkn
   setRunning: setServiceRunning,
   restart: restartService,
   removeService,
+  removeDeployment,
   removeNetwork,
   applyLimits,
   volumeUsage,

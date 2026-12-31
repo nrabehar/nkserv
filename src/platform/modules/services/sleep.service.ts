@@ -22,7 +22,9 @@ export async function wakeService(serviceId: string) {
     [serviceId],
   )
   if (service)
-    await askAgent(await getServerId(service), 'setRunning', { serviceId: service.id, run: true }).catch((error) =>
-      console.error('réveil :', error.message),
-    )
+    await askAgent(await getServerId(service), 'setRunning', {
+      serviceId: service.id,
+      run: true,
+      deploymentId: service.current_deployment ?? undefined,
+    }).catch((error) => console.error('réveil :', error.message))
 }
