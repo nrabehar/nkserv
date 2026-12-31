@@ -4,7 +4,8 @@ Copyright 2026 les auteurs de nkserv
 L'interface web reprend des couleurs, des cadres et des dispositions d'écran
 de Dokploy v0.32 (https://github.com/Dokploy/dokploy), adaptés et modifiés :
 notamment web/src/styles.css, web/src/components/layout et les pages de
-web/src/features. Aucun fichier des dossiers « proprietary » de Dokploy n'est repris.
+web/src/features. Le calcul du tableau des services
+(web/src/features/project/canvas/layout.ts) est repris presque tel quel. Aucun fichier des dossiers « proprietary » de Dokploy n'est repris.
 nkserv n'est ni affilié à Dokploy ni approuvé par ses auteurs.
 
 Dokploy

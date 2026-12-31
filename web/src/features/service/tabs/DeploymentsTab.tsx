@@ -107,7 +107,7 @@ function DeploymentRow({ deployment, service, reload }: RowProps) {
     await reload()
   }
   return (
-    <li className="grid gap-2 border-b p-4 last:border-0 md:grid-cols-[11rem_minmax(0,1fr)_10rem_auto] md:items-center">
+    <li className="grid gap-2 border-b p-4 last:border-0 @2xl:grid-cols-[11rem_minmax(0,1fr)_10rem_auto] @2xl:items-center">
       <div>
         <StatusBadge status={deployment.status} />
         {current && <span className="text-muted-foreground mt-1 block text-xs">Version actuelle</span>}

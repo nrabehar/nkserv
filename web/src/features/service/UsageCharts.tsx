@@ -78,8 +78,8 @@ export function UsageCharts({ service }: { service: ServiceDetail }) {
     </Card>
   )
   return (
-    <div className="grid gap-3 lg:col-span-2">
-      <div className="grid gap-4 xl:grid-cols-2">
+    <div className="grid gap-3 @3xl:col-span-2">
+      <div className="grid gap-4 @3xl:grid-cols-2">
         {block(
           'Processeur',
           formatShare(last.cpu, service.cpu),

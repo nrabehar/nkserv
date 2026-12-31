@@ -22,7 +22,7 @@ export const SETTINGS: Section[] = [
   { slug: 'donnees', label: 'Volumes et sauvegardes' },
   { slug: 'fichiers', label: 'Fichiers', needs: 'write', only: WEB },
   { slug: 'taches', label: 'Tâches planifiées' },
-  { slug: 'reglages', label: 'Avancé', needs: 'owner' },
+  { slug: 'reglages', label: 'Ressources et veille', needs: 'owner' },
 ]
 
 const permits = (access: Access, needs: Section['needs']) =>

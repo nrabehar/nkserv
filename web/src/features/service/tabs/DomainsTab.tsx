@@ -50,7 +50,7 @@ export function DomainsTab({ service, reload }: TabProps) {
         sorts={[{ label: 'Par adresse', compare: byText((domain) => domain.hostname) }]}
       >
         {(shown) => (
-          <ul className="grid gap-3 p-px lg:grid-cols-2 2xl:grid-cols-3">
+          <ul className="grid gap-3 p-px @3xl:grid-cols-2 @7xl:grid-cols-3">
             {shown.map((domain) => (
               <DomainCard key={domain.id} domain={domain} service={service} reload={reload} />
             ))}

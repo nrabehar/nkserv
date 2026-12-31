@@ -16,7 +16,6 @@ import { useRoute } from '@/hooks/useRoute'
 import { useSession } from '@/hooks/useSession'
 
 // Chargées à la demande : le terminal et les graphiques pèsent l'essentiel de l'interface.
-const ServicePage = lazy(() => import('@/features/service/ServicePage').then((m) => ({ default: m.ServicePage })))
 const ProjectPage = lazy(() => import('@/features/project/ProjectPage').then((m) => ({ default: m.ProjectPage })))
 const SubscriptionPage = lazy(() =>
   import('@/features/subscription/SubscriptionPage').then((m) => ({ default: m.SubscriptionPage })),
@@ -67,8 +66,8 @@ export function App() {
 
 function Page({ me, onChange }: { me: Me; onChange: () => void }) {
   const { page, params } = useRoute()
-  const [first, second, third] = params
-  if (page === 'service' && first) return <ServicePage key={first} id={first} tab={second} item={third} />
+  const [first] = params
+  if ((page === 'projet' || page === 'service') && first) return <ProjectPage me={me} />
   if (page === 'services') return <ServicesPage />
   if (page === 'deploiements') return <DeploymentsPage />
   if (page === 'surveillance') return <MonitoringPage me={me} />
@@ -79,7 +78,6 @@ function Page({ me, onChange }: { me: Me; onChange: () => void }) {
   if (page === 'catalogue') return <CataloguePage />
   if (page === 'integrations') return <IntegrationsPage section={params[0]} />
   if (page === 'abonnement') return <SubscriptionPage me={me} />
-  if (page === 'projet' && first) return <ProjectPage key={first} me={me} id={first} environmentId={second} section={third} />
   if (page === 'compte') return <AccountPage me={me} onChange={onChange} />
   if (page === 'admin' && me.role === 'admin') return <AdminPage tab={first} />
   if (page === 'projets') return <ProjectsPage />

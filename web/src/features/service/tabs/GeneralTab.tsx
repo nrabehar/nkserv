@@ -28,7 +28,10 @@ export function GeneralTab({ target, ...props }: TabProps & { target?: string })
   const [query, setQuery] = useState('')
   const [hidden, setHidden] = useState<string[]>([])
   const root = useRef<HTMLDivElement>(null)
-  const sections = SETTINGS.filter((section) => allows(props.service, section))
+  const { kind, domains } = props.service
+  // Un Compose fixe ses ressources dans son fichier, et ne dort que s'il a une adresse.
+  const empty = kind === 'compose' && !domains.length ? 'reglages' : ''
+  const sections = SETTINGS.filter((section) => section.slug !== empty && allows(props.service, section))
   useEffect(() => {
     if (target) document.getElementById(`reglage-${target}`)?.scrollIntoView({ block: 'start' })
   }, [target])

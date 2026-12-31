@@ -57,30 +57,36 @@ export function ServicePage({ id, tab = '', item }: { id: string; tab?: string; 
     await reload()
   }
   return (
-    <>
-      <ServiceHeader service={service} reload={reload} />
-      {service.units.some((unit) => unit.oomKilled) && (
-        <Alert variant="destructive">
-          <TriangleAlert />
-          <AlertTitle>Mémoire dépassée</AlertTitle>
-          <AlertDescription>
-            Un conteneur a été arrêté. Augmentez sa mémoire dans <a href={href('service', id, 'reglages')}>les réglages</a>, puis
-            redéployez.
-          </AlertDescription>
-        </Alert>
-      )}
-      <TabBar
-        label="Service"
-        active={active}
-        tabs={tabs.map(({ slug, label }) => ({ key: slug, label, href: href('service', id, slug) }))}
-      />
-      <Suspense fallback={<Loading />}>
-        {Content ? (
-          <Content service={service} reload={reload} save={save} item={item} />
-        ) : (
-          <GeneralTab service={service} reload={reload} save={save} item={item} target={target} />
+    <div className="@container flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-none flex-col gap-3 px-4 pt-4 sm:px-[22px] sm:pt-5">
+        <ServiceHeader service={service} reload={reload} />
+        {service.units.some((unit) => unit.oomKilled) && (
+          <Alert variant="destructive">
+            <TriangleAlert />
+            <AlertTitle>Mémoire dépassée</AlertTitle>
+            <AlertDescription>
+              Un conteneur a été arrêté. Augmentez sa mémoire dans <a href={href('service', id, 'reglages')}>ses ressources</a>,
+              puis redéployez.
+            </AlertDescription>
+          </Alert>
         )}
-      </Suspense>
-    </>
+        <TabBar
+          label="Service"
+          active={active}
+          tabs={tabs.map(({ slug, label }) => ({ key: slug, label, href: href('service', id, slug) }))}
+        />
+      </div>
+      <div key={active} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-[22px]">
+        <div className="flex min-h-full flex-col gap-4">
+          <Suspense fallback={<Loading />}>
+            {Content ? (
+              <Content service={service} reload={reload} save={save} item={item} />
+            ) : (
+              <GeneralTab service={service} reload={reload} save={save} item={item} target={target} />
+            )}
+          </Suspense>
+        </div>
+      </div>
+    </div>
   )
 }

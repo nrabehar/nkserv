@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { href, useRoute } from '@/hooks/useRoute'
 import { runAction } from '@/lib/feedback'
 import { AppSidebar } from './AppSidebar.tsx'
+import { HeaderTarget } from './HeaderSlot.tsx'
 import { CommandMenu } from './CommandMenu.tsx'
 import { INFRASTRUCTURE, OVERVIEW } from './navigation.ts'
 import { NotificationsMenu } from './NotificationsMenu.tsx'
@@ -60,6 +61,7 @@ export function AppShell({ me, onChange, onLogout, children }: Props) {
         </div>
         <ScopeBar />
         <span className="flex-1" />
+        <HeaderTarget />
         <CommandMenu role={me.role} />
         <NotificationsMenu me={me} onChange={onChange} />
       </header>
@@ -72,13 +74,13 @@ export function AppShell({ me, onChange, onLogout, children }: Props) {
         </aside>
         {/* La clé ramène le défilement en haut quand on change de page. */}
         <main
-          key={page + (page === 'service' ? params[0] : params.join('/'))}
-          className="bg-background min-w-0 flex-1 overflow-y-auto border-t md:rounded-tl-xl md:border-l"
+          key={wide ? 'projet' : page + params.join('/')}
+          className="bg-background relative min-w-0 flex-1 overflow-y-auto border-t md:rounded-tl-xl md:border-l"
         >
           <div
             className={
               wide
-                ? 'flex min-h-full w-full flex-col gap-4 p-4 sm:px-[22px]'
+                ? 'flex h-full w-full flex-col'
                 : 'mx-auto flex min-h-full w-full max-w-[1200px] flex-col gap-5 px-4 pt-6 pb-10 sm:px-6'
             }
           >

@@ -17,7 +17,7 @@ export function ResourceAdvice({ service, reload }: { service: ServiceDetail; re
       await reload()
     }, 'Nouvelle taille en cours de déploiement')
   return (
-    <Alert className="lg:col-span-2">
+    <Alert className="@3xl:col-span-2">
       <Gauge />
       <AlertTitle>{advice.reason === 'manque' ? 'Ce service manque de ressources' : 'Ce service est surdimensionné'}</AlertTitle>
       <AlertDescription className="grid gap-3">

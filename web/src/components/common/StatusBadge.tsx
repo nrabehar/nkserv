@@ -53,12 +53,12 @@ const TONES: Record<Tone, string> = {
 }
 
 /** L'icône et le texte disent l'état ; la couleur ne fait que le renforcer. */
-export function StatusBadge({ status, className }: { status: string; className?: string }) {
+export function StatusBadge({ status, label: short, className }: { status: string; label?: string; className?: string }) {
   const { tone, icon: Icon, label, spin } = STATUSES[status] ?? { tone: 'neutral', icon: CircleDashed, label: status }
   return (
     <span className={cn('inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap', TONES[tone], className)}>
       <Icon className={cn('size-3.5', spin && 'animate-spin')} aria-hidden />
-      {label}
+      {short ?? label}
     </span>
   )
 }

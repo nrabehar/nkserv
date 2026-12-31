@@ -59,6 +59,10 @@ export type ServiceSummary = {
 }
 export type ServiceCardData = ServiceSummary & {
   url: string | null
+  /** Chemins des volumes dans le conteneur. */
+  volumes: string[]
+  /** Services du même environnement dont ses variables donnent l'adresse. */
+  uses: string[]
   lastDeployment: { status: string; trigger: string; error: string | null; createdAt: string } | null
 }
 /** Rôle de la personne connectée sur un projet ou un service. */

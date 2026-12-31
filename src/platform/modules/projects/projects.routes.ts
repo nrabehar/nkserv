@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { decrypt } from '../../core/crypto.ts'
 import { queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
 import { HttpError } from '../../core/errors.ts'
 import { type ApiRequest } from '../../core/http.ts'
@@ -9,6 +10,7 @@ import { environmentsOf, insertProject } from '../environments/environments.serv
 import { assertAccountActive, lockUser } from '../quotas/quotas.service.ts'
 import { askAgent, isServerOnline } from '../servers/agent-hub.ts'
 import { appUrl } from '../domains/app-url.ts'
+import { linksBetween } from '../services/service-links.ts'
 import { serviceView } from '../services/service.view.ts'
 
 export async function projectsRoutes(app: FastifyInstance) {
@@ -37,12 +39,27 @@ export async function projectsRoutes(app: FastifyInstance) {
       'SELECT DISTINCT ON (d.service_id) d.service_id, d.status, d.trigger, d.error, d.created_at AS "createdAt" FROM deployments d JOIN services s ON s.id = d.service_id WHERE s.project_id = ANY($1) ORDER BY d.service_id, d.created_at DESC',
       [ids],
     )
+    const volumes = await queryMany(
+      'SELECT v.service_id, v.mount_path FROM volumes v JOIN services s ON s.id = v.service_id WHERE s.project_id = ANY($1) ORDER BY v.name',
+      [ids],
+    )
+    const links = linksBetween(
+      services.map((s) => ({
+        id: s.id,
+        name: s.name,
+        environmentId: s.environment_id,
+        env: s.env_enc ? JSON.parse(decrypt(s.env_enc)) : {},
+        compose: s.config.composeEnc ? decrypt(s.config.composeEnc) : undefined,
+      })),
+    )
     const card = (service: Row) => {
       const domain = domains.find((d) => d.service_id === service.id)
       const { service_id: _serviceId, ...lastDeployment } = latest.find((d) => d.service_id === service.id) ?? {}
       return {
         url: domain ? appUrl(domain.hostname) : null,
         lastDeployment: _serviceId ? lastDeployment : null,
+        volumes: volumes.filter((v) => v.service_id === service.id).map((v) => v.mount_path),
+        uses: links.get(service.id) ?? [],
       }
     }
     return projects.map((project) => ({
