@@ -113,6 +113,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'projet.supprimer': 'Projet supprimé',
   'sauvegarde.creer': 'Sauvegarde créée',
   'sauvegarde.restaurer': 'Sauvegarde restaurée',
+  'service.fichiers': 'Fichiers de configuration',
   'service.creer': 'Service créé',
   'service.deployer': 'Déploiement demandé',
   'service.modifier': 'Service modifié',

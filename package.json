@@ -19,8 +19,8 @@
     "build:web": "npm run build -w web",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "lint": "oxlint",
-    "format": "prettier --write src scripts test web",
-    "check": "npm run typecheck && npm run lint && prettier --check src scripts test web && npm test",
+    "format": "prettier --write src cli scripts test web",
+    "check": "npm run typecheck && npm run lint && prettier --check src cli scripts test web && npm test",
     "test": "node --test \"test/unit/*.test.ts\"",
     "test:e2e": "node --env-file=.env --test --test-concurrency=1 \"test/e2e/*.test.ts\"",
     "dev:web": "npm run dev -w web"

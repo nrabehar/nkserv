@@ -74,7 +74,7 @@ test('une image devient un service accepté par la plateforme', () => {
     plan.domains.map((domain) => domain.hostname ?? 'généré'),
     ['api.exemple.org', 'généré'],
   )
-  assert.equal(plan.notes.filter((note) => note.includes('non repris')).length, 2)
+  assert.equal(plan.notes.filter((note) => note.includes('non repris')).length, 1)
 })
 
 test('chaque forge donne une adresse https', () => {
@@ -203,4 +203,42 @@ test('un fichier Compose dangereux ou absent n’est pas repris', () => {
   assert.match(compose({ composeFile: socket }).blocked!, /Docker/)
   assert.match(compose({ composeFile: '' }).blocked!, /vide/)
   assert.match(compose({ sourceType: 'github' }).blocked!, /dépôt Git/)
+})
+
+test('les fichiers saisis dans Dokploy suivent leur service', () => {
+  const app = convertApplication({
+    applicationId: 'a',
+    name: 'Site',
+    appName: 'site-1',
+    sourceType: 'docker',
+    dockerImage: 'nginx:1.29',
+    mounts: [{ type: 'file', mountPath: '/etc/nginx/conf.d/default.conf', content: 'server {}' }],
+    security: [{ username: 'moi', password: 'un-mot-de-passe' }],
+  })
+  assert.deepEqual(app.files, [{ path: '/etc/nginx/conf.d/default.conf', content: 'server {}' }])
+  assert.deepEqual(app.protection, { user: 'moi', password: 'un-mot-de-passe' })
+  const pile = convertCompose({
+    composeId: 'c',
+    name: 'Pile',
+    appName: 'pile-9',
+    sourceType: 'raw',
+    mounts: [
+      { type: 'file', filePath: 'nginx.conf', content: 'A' },
+      { type: 'file', filePath: '/regles/un.yml', content: 'B' },
+    ],
+    composeFile: `
+services:
+  web:
+    image: nginx
+    volumes: ["../files/nginx.conf:/etc/nginx/nginx.conf:ro", "../files/regles:/etc/regles", "../files/site:/site"]
+`,
+  })
+  assert.deepEqual(pile.files, [
+    { path: '/etc/nginx/nginx.conf', content: 'A', unit: 'web' },
+    { path: '/etc/regles/un.yml', content: 'B', unit: 'web' },
+  ])
+  assert.deepEqual(
+    pile.data.map(({ source }) => source.from),
+    ['/etc/dokploy/compose/pile-9/files/site'],
+  )
 })

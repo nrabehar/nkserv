@@ -43,7 +43,9 @@ function call(address: string, method: string, headers: Record<string, string>, 
           value = undefined
         }
         if (response.statusCode! < 300 && value !== undefined) return resolve(value)
-        reject(new Error(value?.error ?? value?.message ?? `réponse ${response.statusCode} de ${new URL(address).host}`))
+        const message = value?.error ?? value?.message ?? `réponse ${response.statusCode} de ${new URL(address).host}`
+        const retryAfter = response.statusCode === 429 ? Number(response.headers['retry-after']) || 60 : undefined
+        reject(Object.assign(new Error(message), { retryAfter, status: response.statusCode }))
       })
     })
     outgoing.on('error', reject)
@@ -51,10 +53,24 @@ function call(address: string, method: string, headers: Record<string, string>, 
   })
 }
 
+/** Une clé Dokploy peut être limitée en débit : une courte limite s'attend, une longue demande une autre clé. */
 const reader =
   ({ url, token }: Access) =>
-  (path: string, query: Record<string, string> = {}) =>
-    call(`${url.replace(/\/$/, '')}/api/${path}?${new URLSearchParams(query)}`, 'GET', { 'x-api-key': token })
+  async (path: string, query: Record<string, string> = {}): Promise<any> => {
+    for (let attempt = 1; ; attempt++)
+      try {
+        return await call(`${url.replace(/\/$/, '')}/api/${path}?${new URLSearchParams(query)}`, 'GET', { 'x-api-key': token })
+      } catch (error) {
+        const { retryAfter } = error as { retryAfter?: number }
+        if (!retryAfter) throw error
+        if (retryAfter > 120 || attempt === 10)
+          throw new Error('Cette clé d’API Dokploy a atteint sa limite de requêtes : en créer une sans limitation de débit', {
+            cause: error,
+          })
+        console.log(`Dokploy limite les requêtes de cette clé : reprise dans ${retryAfter} s`)
+        await sleep(retryAfter * 1000)
+      }
+  }
 
 const writer = ({ url, token }: Access) => {
   const base = `${url.replace(/\/$/, '')}/api`
@@ -73,6 +89,25 @@ const writer = ({ url, token }: Access) => {
 }
 type Writer = ReturnType<typeof writer>
 
+/** Une clé sans ce droit, ou un Dokploy plus ancien, n'empêche pas de reprendre le reste. */
+async function readTasks(get: ReturnType<typeof reader>, id: string, notes: string[]): Promise<Plan['tasks']> {
+  try {
+    const schedules: Any[] = await get('schedule.list', { id, scheduleType: 'application' })
+    if (schedules.some(({ timezone }) => timezone && timezone !== 'UTC'))
+      notes.push('tâches planifiées : heures à vérifier, nkserv compte en temps universel')
+    return schedules.map(({ name, cronExpression, command, enabled }) => ({
+      name: String(name).slice(0, 60),
+      schedule: cronExpression,
+      command,
+      enabled: enabled !== false,
+    }))
+  } catch (error) {
+    if (!(error as { status?: number }).status) throw error
+    notes.push(`tâches planifiées illisibles : ${(error as Error).message}`)
+    return []
+  }
+}
+
 /** Tout ce que la clé d'API permet de voir, converti. */
 export async function readDokploy(access: Access, only?: string): Promise<ProjectPlan[]> {
   const get = reader(access)
@@ -89,6 +124,8 @@ export async function readDokploy(access: Access, only?: string): Promise<Projec
           services.push(convertDatabase(type, await get(`${type}.one`, { [`${type}Id`]: id })))
       for (const { applicationId } of environment.applications ?? [])
         services.push(convertApplication(await get('application.one', { applicationId })))
+      for (const service of services.filter((entry) => entry.kind === 'git' || entry.kind === 'image'))
+        service.tasks = await readTasks(get, service.id, service.notes)
       for (const { composeId } of environment.compose ?? [])
         services.push(convertCompose(await get('compose.one', { composeId })))
       for (const { name } of environment.libsql ?? []) console.log(`! ${project.name}/${name} : libsql n'existe pas dans nkserv`)
@@ -219,9 +256,36 @@ export async function migrate(from: Access, to: Access | undefined, options: Opt
       }
     }
   }
-  console.log(failed ? `\n${failed} service(s) à reprendre à la main.` : '\nTout a été repris.')
+  const kept = projects.flatMap((p) => p.environments.flatMap((e) => e.services)).filter((plan) => plan.kept)
+  if (kept.length) {
+    console.log(`\nDonnées NON copiées, car ces services existaient déjà : ${kept.map((plan) => plan.name).join(', ')}.`)
+    console.log('Après une reprise interrompue, ou pour prendre les dernières données : relancer avec --donnees --ecraser.')
+  }
+  console.log(failed ? `\n${failed} service(s) à reprendre à la main.` : '\nTous les services ont été repris.')
   console.log('Les applications sont créées à l’arrêt : vérifier leurs variables, les déployer, puis changer le DNS.')
   return failed
+}
+
+/** Ce qui entoure le service : un refus se signale sans empêcher la suite. */
+async function addExtras(nkserv: Writer, plan: Plan, id: string, targets: Target[]) {
+  const attempt = async (what: string, action: () => Promise<unknown>) => {
+    try {
+      await action()
+    } catch (error) {
+      plan.notes.push(`${what} non repris : ${(error as Error).message}`)
+    }
+  }
+  if (plan.files.length) {
+    const files = plan.files.map((file) => ({ ...file, content: rewrite(file.content, targets) }))
+    await attempt('fichiers de configuration', () => nkserv.send('PUT', `/services/${id}/files`, { files }))
+  }
+  if (plan.protection)
+    await attempt('accès par mot de passe', () =>
+      nkserv.send('PUT', `/services/${id}/protection`, { enabled: true, ...plan.protection }),
+    )
+  for (const { enabled, ...task } of plan.tasks ?? [])
+    if (enabled) await attempt(`tâche « ${task.name} »`, () => nkserv.send('POST', `/services/${id}/tasks`, task))
+    else plan.notes.push(`tâche « ${task.name} » désactivée dans Dokploy, non reprise`)
 }
 
 async function migrateService(
@@ -249,6 +313,7 @@ async function migrateService(
         deploy: plan.kind === 'database',
       })
     ).id
+    await addExtras(nkserv, plan, id, targets)
     for (const domain of plan.domains)
       try {
         const { record } = await nkserv.send('POST', `/services/${id}/domains`, domain)
@@ -268,7 +333,7 @@ async function migrateService(
     return
   }
   // Une seconde copie effacerait ce qui a été écrit depuis dans nkserv.
-  if (present && !options.overwrite) return void plan.notes.push('données non copiées de nouveau : --ecraser pour remplacer')
+  if (present && !options.overwrite) return void (plan.kept = plan.data.length > 0 && plan.database?.engine !== 'redis')
   if (plan.kind === 'database') return copyDatabase(nkserv, plan, id)
   const { volumes } = await nkserv.send('GET', `/services/${id}`)
   for (const { volume, source } of plan.data)

@@ -28,6 +28,8 @@ export type Unit = {
   memoryMb: number
   volumes: { id: string; path: string; sizeMb: number }[]
   dependsOn: string[]
+  /** Fichiers écrits dans le conteneur avant son démarrage. */
+  files?: { path: string; content: string }[]
   /** Image fournie par la plateforme (bases de données) : la copie locale suffit. */
   curated?: boolean
 }

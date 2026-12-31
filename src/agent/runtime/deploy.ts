@@ -1,7 +1,7 @@
 import { type DeploySpec, type Limits, containerName } from '../../shared/types.ts'
 import { build } from '../build/builder.ts'
 import { dockerApi, ignoreMissing } from '../docker/client.ts'
-import { containerConfig, listContainers, removeContainer } from './containers.ts'
+import { containerConfig, listContainers, removeContainer, writeFiles } from './containers.ts'
 import { applyEgressRules, createProjectNetwork } from './egress.ts'
 import { waitHealthy } from './health.ts'
 import { pullLimited } from './images.ts'
@@ -90,6 +90,7 @@ async function run(spec: DeploySpec, signal: AbortSignal, emit: (event: DeployEv
         HostConfig: { ...config.HostConfig, RestartPolicy: { Name: 'no' } },
         NetworkingConfig: undefined,
       })
+      await writeFiles(Id, first.files)
       await runToCompletion(Id, log, signal)
     }
     for (const unit of spec.units) {
@@ -110,6 +111,7 @@ async function run(spec: DeploySpec, signal: AbortSignal, emit: (event: DeployEv
         containerConfig(unit, ids.get(unit.image)!, network, parent, labels),
       )
       created.push(Id)
+      await writeFiles(Id, unit.files)
       log(`[nkserv] Conteneur « ${unit.name} » créé`)
       await dockerApi('POST', `/containers/${Id}/start`)
       log(`[nkserv] « ${unit.name} » démarré (${unit.cpu.toLocaleString('fr-FR')} cœur, ${unit.memoryMb} Mo)`)

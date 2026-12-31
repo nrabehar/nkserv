@@ -5,6 +5,7 @@ import { parse, stringify } from 'yaml'
 type Any = Record<string, any>
 /** D'où viennent les fichiers d'un volume, sur le serveur Dokploy. */
 export type Source = { type: 'volume' | 'bind'; from: string }
+type ConfigFile = { path: string; content: string; unit?: string }
 export type Plan = {
   id: string
   name: string
@@ -14,8 +15,15 @@ export type Plan = {
   body: Any
   domains: Any[]
   data: { volume: string; source: Source }[]
+  /** Fichiers de configuration saisis dans Dokploy. */
+  files: ConfigFile[]
+  /** Accès par mot de passe. */
+  protection?: { user: string; password: string }
   database?: { engine: string; name: string; user: string; passwords: string[] }
+  tasks?: { name: string; schedule: string; command: string; enabled: boolean }[]
   notes: string[]
+  /** Données laissées de côté : le service existait déjà. */
+  kept?: boolean
   /** Raison pour laquelle le service ne peut pas être repris. */
   blocked?: string
 }
@@ -74,11 +82,12 @@ const FORBIDDEN_PATH = /^\/(proc|sys|dev|etc)(\/|$)/
 function mounts(service: Any, notes: string[]) {
   const volumes: { name: string; path: string; sizeMb: number }[] = []
   const data: Plan['data'] = []
+  const files: ConfigFile[] = []
   const taken = new Set<string>()
   for (const mount of service.mounts ?? []) {
     const path = String(mount.mountPath)
     if (mount.type === 'file') {
-      notes.push(`fichier monté ${path} non repris : l'ajouter à l'image ou passer par une variable`)
+      files.push({ path, content: String(mount.content ?? '') })
       continue
     }
     if (FORBIDDEN_PATH.test(path) || !/^\/[A-Za-z0-9._/-]+$/.test(path)) {
@@ -91,7 +100,7 @@ function mounts(service: Any, notes: string[]) {
     volumes.push({ name, path, sizeMb: 1024 })
     data.push({ volume: name, source: { type: mount.type, from } })
   }
-  return { volumes, data }
+  return { volumes, data, files }
 }
 
 function domains(service: Any, notes: string[]): Any[] {
@@ -182,6 +191,7 @@ const start = (service: Any, id: string, kind: Plan['kind']): Plan => ({
   body: {},
   domains: [],
   data: [],
+  files: [],
   notes: [],
 })
 
@@ -189,8 +199,9 @@ export function convertApplication(app: Any): Plan {
   const image = app.sourceType === 'docker'
   const plan = start(app, app.applicationId, image ? 'image' : 'git')
   const { notes } = plan
-  const { volumes, data } = mounts(app, notes)
+  const { volumes, data, files } = mounts(app, notes)
   plan.data = data
+  plan.files = files
   plan.domains = domains(app, notes)
   const port = plan.domains[0]?.port ?? app.ports?.[0]?.targetPort
   plan.body = { ...resources(app, 256), env: resolveEnv(app, notes), volumes, ...(port ? { port } : {}) }
@@ -223,7 +234,11 @@ export function convertApplication(app: Any): Plan {
   }
   if (app.replicas > 1) notes.push(`${app.replicas} instances dans Dokploy, une seule ici`)
   if (app.redirects?.length) notes.push('redirections non reprises')
-  if (app.security?.length) notes.push('accès par mot de passe non repris : à remettre dans l’onglet Domaines')
+  const [access, ...others] = (app.security ?? []) as Any[]
+  if (access) {
+    plan.protection = { user: access.username, password: access.password }
+    if (others.length) notes.push(`accès par mot de passe : seul « ${access.username} » est repris`)
+  }
   if (app.ports?.length) notes.push('ports publiés sur le serveur non repris : seuls les domaines donnent accès')
   return plan
 }
@@ -278,6 +293,18 @@ const deep = (value: unknown, change: (text: string) => string): unknown =>
 
 /** Sans effet sur ce que fait l'application, ou assuré par nkserv. */
 const DROPPED = ['networks', 'container_name', 'labels', 'logging', 'healthcheck', 'hostname', 'stdin_open', 'tty', 'pull_policy']
+
+/** Les fichiers saisis dans Dokploy que désigne `from`, un fichier ou un dossier de « files ». */
+function configFiles(compose: Any, from: string, path: string, unit: string): ConfigFile[] {
+  return (compose.mounts ?? []).flatMap((mount: Any) => {
+    const file = String(mount.filePath ?? '').replace(/^[./]+/, '')
+    if (mount.type !== 'file' || !file) return []
+    const content = String(mount.content ?? '')
+    if (file === from) return [{ path, content, unit }]
+    if (from && !file.startsWith(`${from}/`)) return []
+    return [{ path: `${path.replace(/\/$/, '')}/${from ? file.slice(from.length + 1) : file}`, content, unit }]
+  })
+}
 
 export function convertCompose(compose: Any): Plan {
   const plan = start(compose, compose.composeId, 'compose')
@@ -336,6 +363,15 @@ export function convertCompose(compose: Any): Plan {
           return []
         }
         const bind = /^[./~]/.test(from)
+        // Les fichiers saisis dans Dokploy sont rangés à côté du code, dans « files ».
+        const inFiles = /^(?:\.\.\/files|\/etc\/dokploy\/compose\/[^/]+\/files)(?:\/(.*?))?\/?$/.exec(from)
+        if (inFiles) {
+          const kept = configFiles(compose, inFiles[1] ?? '', path, name)
+          if (kept.length) {
+            plan.files.push(...kept)
+            return []
+          }
+        }
         if (from === '/var/run/docker.sock') {
           plan.blocked = `« ${name} » demande l’accès à Docker, refusé par nkserv`
           return []

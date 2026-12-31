@@ -20,8 +20,8 @@ async function create(parent: Row, request: PullRequest): Promise<Row> {
     assertAccountActive(user)
     await assertServiceFits(db, user, limits, { memoryMb: parent.memory_mb, cpu: Number(parent.cpu), volumesMb: 0, isNew: true })
     const created = await queryOne(
-      `INSERT INTO services(project_id, environment_id, user_id, name, kind, config, env_enc, git_token_enc, hook_secret_enc, cpu, memory_mb, auto_deploy, desired, preview_of, preview_number, sleep_after_minutes, git_connection_id)
-       VALUES ($1,$13,$2,$3,'git',$4,$5,$6,$7,$8,$9,false,'stopped',$10,$11,$12,$14) RETURNING *`,
+      `INSERT INTO services(project_id, environment_id, user_id, name, kind, config, env_enc, git_token_enc, hook_secret_enc, cpu, memory_mb, auto_deploy, desired, preview_of, preview_number, sleep_after_minutes, git_connection_id, files_enc)
+       VALUES ($1,$13,$2,$3,'git',$4,$5,$6,$7,$8,$9,false,'stopped',$10,$11,$12,$14,$15) RETURNING *`,
       [
         parent.project_id,
         parent.user_id,
@@ -38,6 +38,7 @@ async function create(parent: Row, request: PullRequest): Promise<Row> {
         parent.config.port ? 60 : null,
         parent.environment_id,
         parent.git_connection_id,
+        parent.files_enc,
       ],
       db,
     )

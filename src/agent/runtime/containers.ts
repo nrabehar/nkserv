@@ -1,5 +1,7 @@
+import { Readable } from 'node:stream'
 import { type Unit } from '../../shared/types.ts'
-import { dockerApi, ignoreMissing, withQuery } from '../docker/client.ts'
+import { dockerApi, dockerRequest, ignoreMissing, readText, withQuery } from '../docker/client.ts'
+import { tar } from '../docker/tar.ts'
 import { onLast, sampleContainer } from './metrics.ts'
 import { networkName, volumeName } from './names.ts'
 import { PROXY_CONTAINER, repairProxyPort } from './proxy.ts'
@@ -33,6 +35,14 @@ export const containerConfig = (unit: Unit, image: string, network: string, pare
   },
   NetworkingConfig: { EndpointsConfig: { [network]: { Aliases: [unit.alias ?? unit.name] } } },
 })
+
+/** Pose les fichiers de configuration dans un conteneur encore arrêté. Docker reste enfermé dans la racine du conteneur. */
+export async function writeFiles(id: string, files: Unit['files']) {
+  if (!files?.length) return
+  const headers = { 'content-type': 'application/x-tar' }
+  const stream = Readable.from([tar(files)])
+  await readText(await dockerRequest('PUT', `/containers/${id}/archive?path=/`, { stream, headers, timeout: 60_000 }))
+}
 
 export async function removeContainer(id: string) {
   const sample = await sampleContainer(id).catch(() => null)

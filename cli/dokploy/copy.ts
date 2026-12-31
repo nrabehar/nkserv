@@ -60,6 +60,7 @@ const MONGO = '--username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITD
 /** Un ou plusieurs exports. Les identifiants sont lus dans l'environnement du conteneur, jamais en argument. */
 export async function dumps(plan: Plan): Promise<{ label: string; open: () => AsyncGenerator<Buffer> }[]> {
   const { engine, name } = plan.database!
+  if (engine === 'redis') return []
   const container = await containerOf(plan.host)
   const shell = (script: string, ...args: string[]) => output(['exec', container, 'sh', '-c', script, 'sh', ...args])
   if (engine === 'postgres')

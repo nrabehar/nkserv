@@ -1,6 +1,7 @@
 import {
   Box,
   Clock,
+  FileCog,
   Gauge,
   Globe,
   HardDrive,
@@ -30,6 +31,7 @@ export const SERVICE_SECTIONS: { label: string; sections: Section[] }[] = [
     label: 'Configurer',
     sections: [
       { slug: 'variables', label: 'Variables', icon: KeyRound, needs: 'write' },
+      { slug: 'fichiers', label: 'Fichiers', icon: FileCog, needs: 'write' },
       { slug: 'domaines', label: 'Domaines', icon: Globe },
       { slug: 'donnees', label: 'Données', icon: HardDrive },
       { slug: 'taches', label: 'Automatisation', icon: Clock },
@@ -38,7 +40,7 @@ export const SERVICE_SECTIONS: { label: string; sections: Section[] }[] = [
   },
 ]
 
-/** Une base de données n'a pas d'adresse publique. */
+/** Une base de données n'a ni adresse publique, ni fichiers à écrire. */
 export const allows = ({ access, kind }: { access: Access; kind: ServiceKind }, section: Section) =>
-  !(section.slug === 'domaines' && kind === 'database') &&
+  !(['domaines', 'fichiers'].includes(section.slug) && kind === 'database') &&
   (!section.needs || (section.needs === 'write' ? access !== 'viewer' : access === 'owner'))

@@ -1,3 +1,4 @@
+import { filesOf, readFiles } from '../services/service.files.ts'
 import { EventEmitter } from 'node:events'
 import { type DeploySpec } from '../../../shared/types.ts'
 import { config } from '../../core/config.ts'
@@ -64,6 +65,7 @@ export async function runDeployment(deployment: Row) {
         source?.env_enc ? JSON.parse(decrypt(source.env_enc)) : {},
       ),
     )
+    const files = readFiles(service)
     const usage = await getUsage(deployment.user_id)
     const token = await repositoryToken(service)
     if (token) secrets.push(token)
@@ -85,6 +87,7 @@ export async function runDeployment(deployment: Row) {
       registries,
       units: plan.units.map((unit) => ({
         ...unit,
+        files: filesOf(files, unit.alias ?? unit.name),
         env: {
           ...(plan.web?.unit === (unit.alias ?? unit.name) && service.kind !== 'compose' ? { PORT: String(plan.web.port) } : {}),
           // Les variables partagées, que le service peut remplacer.

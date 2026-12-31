@@ -119,7 +119,10 @@ commands.dokploy = async () => {
   const apply = values.appliquer === true
   const options = { apply, data: values.donnees === true, overwrite: values.ecraser === true, project: values.projet as string }
   // Chargé ici seulement : les autres commandes n'en ont pas besoin.
-  const { migrate } = await import('./dokploy/migrate.ts')
+  const { migrate } = await import('./dokploy/migrate.ts').catch((error) => {
+    if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error
+    throw new Error('Dépendances absentes : lancer « npm ci --omit=dev » dans le dossier de nkserv')
+  })
   if (await migrate({ url, token }, apply ? settings() : undefined, options)) process.exitCode = 1
 }
 for (const action of ['start', 'stop', 'restart'])

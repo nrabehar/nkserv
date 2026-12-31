@@ -14,6 +14,7 @@ import { DataTab } from './tabs/DataTab.tsx'
 import { DeploymentsTab } from './tabs/DeploymentsTab.tsx'
 import { DomainsTab } from './tabs/DomainsTab.tsx'
 import { EnvironmentTab } from './tabs/EnvironmentTab.tsx'
+import { FilesTab } from './tabs/FilesTab.tsx'
 import { LogsTab } from './tabs/LogsTab.tsx'
 import { GeneralTab } from './tabs/GeneralTab.tsx'
 import { SettingsTab } from './tabs/SettingsTab.tsx'
@@ -39,6 +40,7 @@ const CONTENT: Record<string, ComponentType<TabProps>> = {
   terminal: TerminalTab,
   taches: TasksTab,
   variables: EnvironmentTab,
+  fichiers: FilesTab,
   domaines: DomainsTab,
   donnees: DataTab,
   reglages: SettingsTab,

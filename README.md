@@ -65,6 +65,7 @@ Un Dockerfile du dépôt les demande avec `ARG NOM`, et la valeur reste alors da
 - **GitLab** : la page Intégrations enregistre un jeton, puis les dépôts se choisissent dans une liste.
 - **Alertes et sauvegardes** : e-mail ou webhook ; copie des sauvegardes vers un stockage compatible S3.
 - **Copies** : « Dupliquer » recrée un service ou un projet, à l’arrêt et avec des volumes vides.
+- **Fichiers** : l’onglet Fichiers pose des fichiers de configuration dans le conteneur, sans reconstruire l’image.
 - **Volumes** : l’onglet Données sauvegarde et restaure chaque volume. La restauration arrête le service, remplace
   le contenu du volume puis le redémarre.
 - **Création** : un service se crée avec son nom et son type ; la source se règle ensuite dans le service.
@@ -96,6 +97,7 @@ Un Dockerfile du dépôt les demande avec `ARG NOM`, et la valeur reste alors da
 - **Entretien du serveur** : place occupée, retrait des images inutilisées et redémarrage du proxy.
 - **Ligne de commande** : créer un jeton dans Intégrations, puis `node cli/nkserv.ts login <adresse> <jeton>`.
   `npm link` installe la commande `nkserv`.
+- **Venir de Dokploy** : `nkserv dokploy` reprend projets, bases et volumes. Voir [docs/dokploy.md](docs/dokploy.md).
 
 ## Fonctionnement
 
