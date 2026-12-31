@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { config } from './core/config.ts'
 import { HttpError } from './core/errors.ts'
-import { savedAddress } from './modules/settings/address.service.ts'
+import { addressPending, savedAddress } from './modules/settings/address.service.ts'
 import { isDirectAccess } from './modules/settings/direct-access.ts'
 import { registerRoutes } from './routes.ts'
 
@@ -28,7 +28,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.addHook('onRequest', async (req) => {
     const address = savedAddress()
     const origin = { url: req.url, host: req.headers.host, remote: req.socket.remoteAddress }
-    if (address?.closeDirect && isDirectAccess(origin, address.domain))
+    if (address?.closeDirect && !addressPending() && isDirectAccess(origin, address.domain))
       throw new HttpError(403, `Ouvrez https://${address.domain}`)
   })
   app.addHook('onSend', async (_req, reply) => {
