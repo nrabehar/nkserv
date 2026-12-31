@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream'
 import { type Unit } from '../../shared/types.ts'
-import { dockerApi, dockerRequest, ignoreMissing, readText, withQuery } from '../docker/client.ts'
+import { DockerError, dockerApi, dockerRequest, ignoreMissing, readText, withQuery } from '../docker/client.ts'
 import { tar } from '../docker/tar.ts'
 import { onLast, sampleContainer } from './metrics.ts'
 import { networkName, volumeName } from './names.ts'
@@ -50,7 +50,12 @@ export async function removeContainer(id: string) {
   const sample = await sampleContainer(id).catch(() => null)
   if (sample) onLast([sample]) // dernière mesure avant suppression
   await dockerApi('POST', `/containers/${id}/stop?t=10`).catch(ignoreMissing)
-  await dockerApi('DELETE', `/containers/${id}?force=1&v=1`).catch(ignoreMissing)
+  await dockerApi('DELETE', `/containers/${id}?force=1&v=1`).catch(async (error) => {
+    if (!(error instanceof DockerError && error.status === 409 && /already in progress/.test(error.message)))
+      return ignoreMissing(error)
+    // Un déploiement retire déjà ce conteneur : attendre qu'il ait disparu, ses volumes et son réseau en dépendent.
+    await dockerApi('POST', `/containers/${id}/wait?condition=removed`).catch(ignoreMissing)
+  })
 }
 
 /** Les conteneurs d'une version. Une autre version encore présente ne doit pas repartir sur les mêmes volumes. */

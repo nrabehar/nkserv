@@ -26,11 +26,11 @@ function client(base, prefix) {
     return text ? JSON.parse(text) : null
   }
 }
-async function until(what, check, seconds = 180) {
+async function until(what, attempt, seconds = 180) {
   let last
   for (let left = seconds / 2; left > 0; left--) {
     try {
-      const found = await check()
+      const found = await attempt()
       if (found) return found
     } catch (error) {
       last = error
