@@ -1,14 +1,16 @@
+import { ChevronRight, Plus } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
 import { api } from '@/api/client'
 import type { Project } from '@/api/types'
 import { Form, SelectInput, SlugInput, SubmitButton } from '@/components/common/Form'
 import { Loading } from '@/components/common/Loading'
-import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useResource } from '@/hooks/useResource'
-import { href, navigate } from '@/hooks/useRoute'
-import { randomSecret, uniqueName } from '@/lib/suggest'
+import { navigate } from '@/hooks/useRoute'
+import { uniqueName } from '@/lib/suggest'
 import { createRequests, type CreateRequest } from './create-service.ts'
+import { EngineTiles } from './EngineTiles.tsx'
+import { isReady, payload } from './payload.ts'
 import { ENGINES } from './presets.ts'
 import { TemplateGrid } from './TemplateGrid.tsx'
 import type { Template } from './templates.ts'
@@ -16,7 +18,7 @@ import type { Template } from './templates.ts'
 const TITLES = { application: 'Nouvelle application', database: 'Nouvelle base de données', compose: 'Nouveau Compose' }
 const close = () => createRequests.set(undefined)
 
-/** À monter une fois. Créer ne déploie pas : tout le reste se règle dans le service. */
+/** À monter une fois. Une application se règle ensuite ; un modèle ou une base démarre aussitôt. */
 export function CreateServiceDialog() {
   const request = useSyncExternalStore(createRequests.subscribe, createRequests.get)
   const choosing = request?.type === 'template' && !request.template
@@ -40,19 +42,6 @@ export function CreateServiceDialog() {
       </DialogContent>
     </Dialog>
   )
-}
-
-/** Ce que le serveur reçoit : le nom et le type, plus ce que le modèle choisi impose. */
-function payload({ type, template }: CreateRequest, engine: string, version: string) {
-  if (template?.kind === 'compose')
-    // Un seul mot de passe par pile : ses services doivent s'accorder.
-    return { kind: 'compose', compose: template.text.replaceAll('__SECRET__', randomSecret()) }
-  if (template?.kind === 'image') {
-    const { image, port, memoryMb, volume } = template
-    return { kind: 'image', image, port, memoryMb, cpu: 0.25, volumes: volume ? [{ name: 'data', path: volume }] : [] }
-  }
-  if (type === 'database' || template?.kind === 'database') return { kind: 'database', engine, version, cpu: 0.25, memoryMb: 256 }
-  return type === 'compose' ? { kind: 'compose' } : { kind: 'git', cpu: 0.25, memoryMb: 256 }
 }
 
 const baseName = ({ type, template }: CreateRequest, engine: string) =>
@@ -79,51 +68,52 @@ function NameForm({ request }: { request: CreateRequest }) {
     )
   const place =
     places.find((entry) => entry.value === chosen) ?? places.find((entry) => entry.project.id === request.projectId) ?? places[0]
-  if (!place)
-    return (
-      <>
-        <p className="text-muted-foreground text-sm">Un service appartient à un projet. Créez d'abord le projet.</p>
-        <Button className="justify-self-end" nativeButton={false} render={<a href={href('projets')} onClick={close} />}>
-          Aller aux projets
-        </Button>
-      </>
-    )
-  const taken = place.project.services.filter((service) => service.environmentId === place.value).map((s) => s.name)
+  const taken = place?.project.services.filter((service) => service.environmentId === place.value).map((s) => s.name) ?? []
   const name = typed ?? uniqueName(baseName(request, engine), taken)
+  const ready = isReady(request)
   return (
     <Form
       onSubmit={async () => {
-        const { id } = await api.post<{ id: string }>(`/projects/${place.project.id}/services`, {
+        // Sans projet, le premier se crée tout seul.
+        const projectId = place?.project.id ?? (await api.post<{ id: string }>('/projects', { name: 'mon-projet' })).id
+        const { id } = await api.post<{ id: string }>(`/projects/${projectId}/services`, {
           ...payload(request, engine, version),
           name,
-          environmentId: place.value,
-          deploy: false,
+          environmentId: place?.value,
+          address: ready,
+          deploy: ready,
         })
         close()
         navigate('service', id)
       }}
     >
-      {request.type === 'database' && !request.template && (
-        <SelectInput label="Moteur" options={ENGINES} value={engine} onValueChange={setEngine} />
+      {request.type === 'database' && !request.template && <EngineTiles value={engine} onChange={setEngine} />}
+      <SlugInput autoFocus value={name} onChange={(event) => setName(event.target.value)} />
+      {!request.environmentId && places.length > 1 && (
+        <SelectInput label="Projet et environnement" options={places} value={place?.value} onValueChange={setPlace} />
       )}
       {(request.type === 'database' || request.template?.kind === 'database') && (
-        <SelectInput
-          label="Version"
-          hint="Elle ne change plus ensuite : pour en changer, créer une base et y importer les données."
-          options={versions.map((value) => ({ value, label: value }))}
-          value={version}
-          onValueChange={setVersion}
-        />
-      )}
-      <SlugInput autoFocus value={name} onChange={(event) => setName(event.target.value)} />
-      {!request.environmentId && (
-        <SelectInput label="Projet et environnement" options={places} value={place.value} onValueChange={setPlace} />
+        <details className="group rounded-lg border">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium">
+            <ChevronRight className="text-muted-foreground size-4 transition-transform group-open:rotate-90" />
+            Avancé
+            <span className="text-muted-foreground ml-auto text-xs font-normal">Version {version}</span>
+          </summary>
+          <div className="border-t p-3">
+            <SelectInput
+              label="Version"
+              hint="Elle ne change plus ensuite : pour en changer, créer une base et y importer les données."
+              options={versions.map((value) => ({ value, label: value }))}
+              value={version}
+              onValueChange={setVersion}
+            />
+          </div>
+        </details>
       )}
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={close}>
-          Annuler
-        </Button>
-        <SubmitButton>Créer</SubmitButton>
+        <SubmitButton>
+          <Plus /> {ready ? 'Créer et démarrer' : 'Créer'}
+        </SubmitButton>
       </DialogFooter>
     </Form>
   )

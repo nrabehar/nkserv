@@ -12,6 +12,7 @@ import { HeaderTarget } from './HeaderSlot.tsx'
 import { CommandMenu } from './CommandMenu.tsx'
 import { INFRASTRUCTURE, OVERVIEW } from './navigation.ts'
 import { NotificationsMenu } from './NotificationsMenu.tsx'
+import { ServerClock } from './ServerClock.tsx'
 import { ScopeBar } from './ScopeBar.tsx'
 
 type Props = { me: Me; onChange: () => void; onLogout: () => void; children: ReactNode }
@@ -60,9 +61,10 @@ export function AppShell({ me, onChange, onLogout, children }: Props) {
           <Brand collapsed={collapsed} />
         </div>
         <ScopeBar />
-        <span className="flex-1" />
         <HeaderTarget />
+        <span className="flex-1" />
         <CommandMenu role={me.role} />
+        <ServerClock />
         <NotificationsMenu me={me} onChange={onChange} />
       </header>
       <div className="flex min-h-0 flex-1">

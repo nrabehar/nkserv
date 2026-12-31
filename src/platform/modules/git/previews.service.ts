@@ -1,9 +1,8 @@
 // Crée, met à jour et retire les aperçus d'un service Git.
-import { randomUUID } from 'node:crypto'
-import { config } from '../../core/config.ts'
 import { encrypt, randomToken } from '../../core/crypto.ts'
 import { queryOne, type Row, transaction } from '../../core/database.ts'
 import { enqueueDeployment } from '../deployments/deployment.service.ts'
+import { addPlatformAddress } from '../domains/platform-address.ts'
 import { notify } from '../notifications/notifications.service.ts'
 import { assertAccountActive, assertServiceFits, lockUser } from '../quotas/quotas.service.ts'
 import { destroyService } from '../services/service.removal.ts'
@@ -43,11 +42,7 @@ async function create(parent: Row, request: PullRequest): Promise<Row> {
       db,
     )
     // Un aperçu n'est en ligne que si son origine l'est.
-    if (await queryOne('SELECT 1 FROM domains WHERE service_id = $1', [parent.id], db))
-      await db.query(
-        'INSERT INTO domains(service_id, user_id, hostname, platform, verified, token) VALUES ($1,$2,$3,true,true,$4)',
-        [created!.id, user.id, `${name}-${randomUUID().slice(0, 8)}.${config.appsDomain}`, ''],
-      )
+    if (await queryOne('SELECT 1 FROM domains WHERE service_id = $1', [parent.id], db)) await addPlatformAddress(db, created!)
     return created!
   })
 }

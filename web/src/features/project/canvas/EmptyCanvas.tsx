@@ -7,7 +7,7 @@ const CHOICES = [
   { type: 'compose', icon: Layers, title: 'Compose', detail: 'Plusieurs conteneurs depuis un fichier Compose.' },
 ] as const
 
-export function EmptyCanvas({ environmentId, canCreate }: { environmentId: string; canCreate: boolean }) {
+export function EmptyCanvas({ environmentId, canCreate }: { environmentId?: string; canCreate: boolean }) {
   return (
     <div className="absolute inset-0 flex items-center justify-center overflow-y-auto p-6">
       <div

@@ -1,15 +1,17 @@
-import { Rocket, RotateCcw, ScrollText, X } from 'lucide-react'
+import { cn } from 'cn'
+import { MoreVertical, Rocket, RotateCcw, ScrollText, X } from 'lucide-react'
 import { api } from '@/api/client'
 import type { Deployment } from '@/api/types'
 import { confirm } from '@/components/common/confirm'
 import { choicesOf, ListView } from '@/components/common/ListView'
 import { LogViewer } from '@/components/common/LogViewer'
-import { StatusBadge } from '@/components/common/StatusBadge'
+import { StatusBadge, statusOf, type Tone } from '@/components/common/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { href, navigate } from '@/hooks/useRoute'
 import { runAction } from '@/lib/feedback'
-import { formatAgo, formatDate } from '@/lib/format'
+import { formatAgo, formatDate, formatDuration } from '@/lib/format'
 import { PENDING_STATUSES, TRIGGER_LABELS } from '@/lib/labels'
 import type { TabProps } from '../ServicePage.tsx'
 
@@ -32,6 +34,7 @@ export function DeploymentsTab({ service, reload, item }: TabProps) {
         </DialogContent>
       </Dialog>
       <ListView
+        bare
         items={service.deployments}
         itemKey={(deployment) => deployment.id}
         search={(deployment) => `${deployment.ref ?? ''} ${deployment.image} ${deployment.error ?? ''}`}
@@ -67,7 +70,7 @@ export function DeploymentsTab({ service, reload, item }: TabProps) {
         ]}
       >
         {(shown) => (
-          <ul>
+          <ul className="grid gap-2">
             {shown.map((deployment) => (
               <DeploymentRow key={deployment.id} deployment={deployment} service={service} reload={reload} />
             ))}
@@ -78,14 +81,21 @@ export function DeploymentsTab({ service, reload, item }: TabProps) {
   )
 }
 
-function duration(start: string, end: string) {
-  const seconds = Math.max(1, Math.round((Date.parse(end) - Date.parse(start)) / 1000))
-  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`
+const TITLES: Record<string, string> = {
+  création: 'Premier déploiement',
+  manuel: 'Déploiement manuel',
+  webhook: 'Déploiement après un push',
+}
+const BADGES: Record<Tone, string> = {
+  success: 'bg-success/15 text-success',
+  warning: 'bg-warning/15 text-warning',
+  danger: 'bg-destructive/15 text-destructive',
+  neutral: 'bg-muted text-muted-foreground',
 }
 
-const describe = (deployment: Deployment) =>
-  `${TRIGGER_LABELS[deployment.trigger] ?? deployment.trigger}, ${formatAgo(deployment.createdAt)}` +
-  (deployment.startedAt && deployment.finishedAt ? `, en ${duration(deployment.startedAt, deployment.finishedAt)}` : '')
+const when = ({ createdAt, startedAt, finishedAt }: Deployment) =>
+  formatAgo(createdAt) + (startedAt && finishedAt ? `, en ${formatDuration(startedAt, finishedAt)}` : '')
+const describe = (deployment: Deployment) => `${TRIGGER_LABELS[deployment.trigger] ?? deployment.trigger}, ${when(deployment)}`
 
 type RowProps = { deployment: Deployment } & Pick<TabProps, 'service' | 'reload'>
 
@@ -106,39 +116,52 @@ function DeploymentRow({ deployment, service, reload }: RowProps) {
     await runAction(() => api.post(`/services/${service.id}/deploy`, { rollbackTo: deployment.id }), 'Retour lancé')
     await reload()
   }
+  const open = href('service', service.id, 'deploiements', deployment.id)
+  const { tone, label } = statusOf(deployment.status)
   return (
-    <li className="grid gap-2 border-b p-4 last:border-0 @2xl:grid-cols-[11rem_minmax(0,1fr)_10rem_auto] @2xl:items-center">
-      <div>
-        <StatusBadge status={deployment.status} />
-        {current && <span className="text-muted-foreground mt-1 block text-xs">Version actuelle</span>}
-      </div>
-      <div className="min-w-0">
-        <p className="truncate font-mono text-xs">{(deployment.ref ?? deployment.image).slice(0, 60)}</p>
-        {deployment.error && <p className="text-muted-foreground text-xs break-words">{deployment.error}</p>}
-      </div>
-      <p className="text-muted-foreground text-xs" title={formatDate(deployment.createdAt)}>
-        {describe(deployment)}
-      </p>
-      <div className="flex justify-end gap-1">
-        {service.access !== 'viewer' && PENDING_STATUSES.includes(deployment.status) && (
-          <Button variant="ghost" size="sm" onClick={cancel}>
-            <X /> Annuler
-          </Button>
+    <li className="app-sheet relative flex items-center gap-4 px-4 py-3 transition-colors hover:bg-(--card-hover)">
+      <span
+        className={cn(
+          'w-24 flex-none rounded-md px-2 py-1 text-center text-[11px] font-medium tracking-wide uppercase @max-md:w-auto',
+          BADGES[tone],
         )}
-        {service.access !== 'viewer' && canRollback && (
-          <Button variant="ghost" size="sm" onClick={rollback}>
-            <RotateCcw /> Revenir ici
-          </Button>
-        )}
-        <Button
-          variant="outline"
-          size="sm"
-          render={<a href={href('service', service.id, 'deploiements', deployment.id)} />}
-          nativeButton={false}
+      >
+        {label}
+      </span>
+      <div className="min-w-0 flex-1">
+        {/* Le lien couvre toute la carte : un clic montre le journal. */}
+        <a href={open} className="block truncate text-sm font-medium after:absolute after:inset-0">
+          {TITLES[deployment.trigger] ?? TRIGGER_LABELS[deployment.trigger] ?? deployment.trigger}
+          {current && <span className="text-muted-foreground font-normal"> · version actuelle</span>}
+        </a>
+        <p className="text-muted-foreground truncate text-xs" title={formatDate(deployment.createdAt)}>
+          {when(deployment)}
+          <span className="font-mono"> · {(deployment.ref ?? deployment.image).slice(0, 60)}</span>
+        </p>
+        {deployment.error && <p className="text-destructive text-xs break-words">{deployment.error}</p>}
+      </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button variant="outline" size="icon-sm" className="relative z-10" aria-label="Actions du déploiement" />}
         >
-          <ScrollText /> Détails
-        </Button>
-      </div>
+          <MoreVertical />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuItem onClick={() => navigate('service', service.id, 'deploiements', deployment.id)}>
+            <ScrollText /> Voir le journal
+          </DropdownMenuItem>
+          {service.access !== 'viewer' && canRollback && (
+            <DropdownMenuItem onClick={() => void rollback()}>
+              <RotateCcw /> Revenir à cette version
+            </DropdownMenuItem>
+          )}
+          {service.access !== 'viewer' && PENDING_STATUSES.includes(deployment.status) && (
+            <DropdownMenuItem variant="destructive" onClick={() => void cancel()}>
+              <X /> Annuler
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </li>
   )
 }

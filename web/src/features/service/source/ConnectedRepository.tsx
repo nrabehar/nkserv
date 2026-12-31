@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react'
-import { useId, useState } from 'react'
+import { type ReactNode, useId, useState } from 'react'
 import type { ServiceDetail } from '@/api/types'
 import { Combo } from '@/components/common/Combo'
 import { Button } from '@/components/ui/button'
@@ -12,10 +12,15 @@ import { useResource } from '@/hooks/useResource'
 import { href } from '@/hooks/useRoute'
 import { bare, type RepositoryOrigin } from './origins.ts'
 
+/** Deux champs côte à côte dès que la place le permet. */
+export const PAIR = 'grid gap-4 @xl:grid-cols-2'
+
 type Repository = { name: string; url: string; private: boolean }
 
 /** Compte, dépôt, branche : trois listes, rien à recopier. */
-export function ConnectedRepository({ service, repository }: { service: ServiceDetail; repository: RepositoryOrigin }) {
+type Props = { service: ServiceDetail; repository: RepositoryOrigin; folder: ReactNode }
+
+export function ConnectedRepository({ service, repository, folder }: Props) {
   const id = useId()
   const accounts = repository.connections!.filter((entry) => entry.provider === repository.origin)
   const saved = accounts.find((entry) => entry.id === repository.saved?.id)
@@ -77,11 +82,14 @@ export function ConnectedRepository({ service, repository }: { service: ServiceD
         </Button>
       </div>
       {url && (
-        <BranchInput
-          {...found}
-          value={chosen.branch || found.defaultBranch || ''}
-          onChange={(branch) => choose({ url, branch })}
-        />
+        <div className={PAIR}>
+          <BranchInput
+            {...found}
+            value={chosen.branch || found.defaultBranch || ''}
+            onChange={(branch) => choose({ url, branch })}
+          />
+          {folder}
+        </div>
       )}
     </div>
   )

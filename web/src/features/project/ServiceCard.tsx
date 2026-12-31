@@ -1,11 +1,10 @@
-import { AppWindow, Box, Database, Globe, Layers, type LucideIcon } from 'lucide-react'
-import type { ServiceCardData, ServiceKind } from '@/api/types'
+import { Globe } from 'lucide-react'
+import type { ServiceCardData } from '@/api/types'
+import { ServiceIcon } from '@/components/common/ServiceIcon'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { href } from '@/hooks/useRoute'
 import { formatAgo, formatMb, formatNumber } from '@/lib/format'
 import { KIND_LABELS, TRIGGER_LABELS } from '@/lib/labels'
-
-export const KIND_ICONS: Record<ServiceKind, LucideIcon> = { git: AppWindow, image: Box, compose: Layers, database: Database }
 
 const short = (url?: string) => url?.replace(/^https?:\/\/[^/]+\//, '').replace(/\.git$/, '')
 const sourceOf = ({ config, kind }: ServiceCardData) => {
@@ -15,12 +14,11 @@ const sourceOf = ({ config, kind }: ServiceCardData) => {
 }
 
 export function ServiceCard({ service }: { service: ServiceCardData }) {
-  const Icon = KIND_ICONS[service.kind]
   const { lastDeployment: last, url, now } = service
   return (
     <article className="app-sheet relative flex min-h-[140px] min-w-0 flex-col gap-3 p-5 transition-colors hover:bg-(--card-hover)">
       <div className="flex items-center gap-2.5">
-        <Icon className="text-muted-foreground size-5.5 flex-none stroke-[1.5]" />
+        <ServiceIcon service={service} className="size-5.5 flex-none stroke-[1.5]" />
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-sm font-semibold">
             {/* Le lien couvre toute la carte. */}

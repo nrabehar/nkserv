@@ -2,10 +2,10 @@ import { Autocomplete } from '@base-ui/react/autocomplete'
 import { Combobox } from '@base-ui/react/combobox'
 import { cn } from 'cn'
 import { Check, ChevronsUpDown } from 'lucide-react'
-import type { ComponentProps, FocusEvent } from 'react'
+import type { ComponentProps, ComponentType, FocusEvent } from 'react'
 import { Input } from '@/components/ui/input'
 
-export type Choice = { value: string; label: string; disabled?: boolean }
+export type Choice = { value: string; label: string; disabled?: boolean; icon?: ComponentType<{ className?: string }> }
 
 /** Ce que la saisie libre accepte, en plus des propositions. */
 export type FreeInput = ComponentProps<typeof Input> & { suffix?: string }
@@ -42,6 +42,7 @@ export function Combo({ free, ...props }: Props) {
 
 function ListCombo({ id, name, options, value, onChange, disabled, placeholder, className, ...aria }: Props) {
   const selected = options.find((option) => option.value === value) ?? null
+  const Icon = selected?.icon
   return (
     <Combobox.Root
       items={options}
@@ -52,7 +53,18 @@ function ListCombo({ id, name, options, value, onChange, disabled, placeholder, 
       disabled={disabled}
     >
       <Combobox.InputGroup className={cn('relative', className)}>
-        <Combobox.Input id={id} placeholder={placeholder} onFocus={selectAll} render={<Input className="h-9 pr-8" />} {...aria} />
+        {Icon && (
+          <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3 flex items-center">
+            <Icon className="size-4" />
+          </span>
+        )}
+        <Combobox.Input
+          id={id}
+          placeholder={placeholder}
+          onFocus={selectAll}
+          render={<Input className={cn('h-9 pr-8', Icon && 'pl-9')} />}
+          {...aria}
+        />
         <Combobox.Trigger className={TOGGLE} aria-label="Afficher les choix" tabIndex={-1}>
           <ChevronsUpDown className="size-3.5" />
         </Combobox.Trigger>
@@ -67,6 +79,7 @@ function ListCombo({ id, name, options, value, onChange, disabled, placeholder, 
             <Combobox.List className={LIST}>
               {(option: Choice) => (
                 <Combobox.Item key={option.value} value={option} disabled={option.disabled} className={ITEM}>
+                  {option.icon && <option.icon className="size-4 flex-none" />}
                   <span className="min-w-0 flex-1 truncate">{option.label}</span>
                   <Combobox.ItemIndicator>
                     <Check className="size-4" />

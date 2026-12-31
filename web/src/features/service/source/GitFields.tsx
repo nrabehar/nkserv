@@ -1,19 +1,15 @@
-import { Settings2 } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import type { ServiceDetail } from '@/api/types'
 import { TextInput } from '@/components/common/Form'
-import { OptionDialog } from '@/components/common/OptionDialog'
 import { PasteButton } from '@/components/common/PasteButton'
 import { PickInput } from '@/components/common/PickInput'
 import { BranchInput } from '@/features/repository/BranchInput'
 import { useBranches } from '@/features/repository/useBranches'
-import { BUILD_MODES } from '../build-modes.ts'
 import { ConnectAccount } from './ConnectAccount.tsx'
-import { ConnectedRepository } from './ConnectedRepository.tsx'
+import { ConnectedRepository, PAIR } from './ConnectedRepository.tsx'
 import type { RepositoryOrigin } from './origins.ts'
 
 const FOLDERS = ['.', 'app', 'web', 'api'].map((value) => ({ value, label: value === '.' ? 'Racine' : value }))
-const DOCKERFILES = ['Dockerfile', 'docker/Dockerfile', 'Dockerfile.prod'].map((value) => ({ value, label: value }))
 
 type Props = { service: ServiceDetail; repository: RepositoryOrigin }
 
@@ -24,20 +20,20 @@ export const canPick = ({ origin, connections }: RepositoryOrigin) =>
 /** Le dépôt et la branche. Pour un fichier Compose, la construction vient du fichier. */
 export function GitFields({ service, repository, compose }: Props & { compose?: boolean }) {
   if (!canPick(repository)) return <ConnectAccount service={service} repository={repository} />
+  const folder = compose ? null : <FolderInput service={service} />
   return (
     <div className="grid gap-4">
       {repository.origin === 'url' ? (
-        <RepositoryAddress service={service} />
+        <RepositoryAddress service={service} folder={folder} />
       ) : (
-        <ConnectedRepository key={repository.origin} service={service} repository={repository} />
+        <ConnectedRepository key={repository.origin} service={service} repository={repository} folder={folder} />
       )}
-      {!compose && <BuildOptions service={service} />}
     </div>
   )
 }
 
 /** Pour un dépôt public, ou une forge sans compte connecté. */
-function RepositoryAddress({ service }: Pick<Props, 'service'>) {
+function RepositoryAddress({ service, folder }: Pick<Props, 'service'> & { folder: ReactNode }) {
   const { config } = service
   const [url, setUrl] = useState(config.url ?? '')
   const [branch, setBranch] = useState(config.branch ?? '')
@@ -63,7 +59,10 @@ function RepositoryAddress({ service }: Pick<Props, 'service'>) {
         />
         <PasteButton onPaste={change} />
       </div>
-      <BranchInput {...found} value={branch || found.defaultBranch || (found.loading ? '' : 'main')} onChange={setBranch} />
+      <div className={PAIR}>
+        <BranchInput {...found} value={branch || found.defaultBranch || (found.loading ? '' : 'main')} onChange={setBranch} />
+        {folder}
+      </div>
       <details>
         <summary className="cursor-pointer text-sm">Dépôt privé</summary>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 pt-3">
@@ -81,26 +80,16 @@ function RepositoryAddress({ service }: Pick<Props, 'service'>) {
   )
 }
 
-function BuildOptions({ service: { config } }: Pick<Props, 'service'>) {
-  const [mode, setMode] = useState(config.mode ?? 'auto')
-  const [root, setRoot] = useState(config.root ?? '.')
-  const [dockerfile, setDockerfile] = useState(config.dockerfile ?? 'Dockerfile')
+/** À côté de la branche : la partie du dépôt à construire. */
+function FolderInput({ service: { config } }: Pick<Props, 'service'>) {
   return (
-    <div>
-      <input type="hidden" name="mode" value={mode} />
-      <input type="hidden" name="root" value={root} />
-      <input type="hidden" name="dockerfile" value={dockerfile} />
-      <OptionDialog label="Construction" summary={BUILD_MODES.find((entry) => entry.value === mode)?.label} icon={Settings2}>
-        <PickInput label="Construction" options={BUILD_MODES} value={mode} onValueChange={setMode} />
-        <PickInput label="Dossier" options={FOLDERS} value={root} onValueChange={setRoot} custom={{ placeholder: 'chemin' }} />
-        <PickInput
-          label="Dockerfile"
-          options={DOCKERFILES}
-          value={dockerfile}
-          onValueChange={setDockerfile}
-          custom={{ placeholder: 'chemin' }}
-        />
-      </OptionDialog>
-    </div>
+    <PickInput
+      label="Dossier"
+      name="root"
+      options={FOLDERS}
+      defaultValue={config.root ?? '.'}
+      custom={{ placeholder: 'chemin' }}
+      hint="La partie du dépôt à construire."
+    />
   )
 }

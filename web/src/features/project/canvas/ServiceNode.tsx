@@ -15,13 +15,14 @@ import {
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Access, ServiceCardData } from '@/api/types'
+import { Elapsed } from '@/components/common/Elapsed'
+import { ServiceIcon } from '@/components/common/ServiceIcon'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { isRunning } from '@/features/service/service-state'
 import type { useServiceActions } from '@/features/service/useServiceActions'
 import { formatMb, formatShare } from '@/lib/format'
-import { KIND_ICONS } from '../ServiceCard.tsx'
 import { HEADER_HEIGHT, NODE_WIDTH, USAGE_HEIGHT, VOLUME_HEIGHT } from './layout.ts'
 
 const COLORS: Record<string, string> = {
@@ -51,10 +52,10 @@ type Props = {
 }
 
 export function ServiceNode({ service, access, selected, uses, actions, onOpen }: Props) {
-  const Icon = KIND_ICONS[service.kind]
   const neverRan = service.state === 'jamais déployé' && service.lastDeployment?.status === 'failed'
   const status = neverRan ? 'failed' : service.state
   const running = isRunning(service)
+  const started = service.state === 'déploiement' && service.lastDeployment?.createdAt
   const { volumes, now } = service
   return (
     <ContextMenu>
@@ -72,9 +73,9 @@ export function ServiceNode({ service, access, selected, uses, actions, onOpen }
           style={{ height: HEADER_HEIGHT }}
           className="focus-visible:ring-ring flex flex-none items-center gap-2.5 rounded-t-xl px-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset"
         >
-          <Icon className="size-5 flex-none stroke-[1.5]" />
+          <ServiceIcon service={service} className="size-5 flex-none stroke-[1.5]" />
           <span className="min-w-0 flex-1 truncate text-sm font-semibold">{service.name}</span>
-          <StatusBadge status={status} label={SHORT[status]} className="text-xs" />
+          <StatusBadge status={status} label={started ? <Elapsed since={started} /> : SHORT[status]} className="text-xs" />
           {uses.length > 0 && <span className="sr-only">, utilise {uses.join(', ')}</span>}
         </button>
         <Line height={USAGE_HEIGHT} title="Ouvrir la surveillance" onClick={() => onOpen('surveillance')}>

@@ -7,6 +7,7 @@ import type { TabProps } from '../ServicePage.tsx'
 import { AppSource } from '../source/AppSource.tsx'
 import { AutoDeploy } from '../source/AutoDeploy.tsx'
 import { ComposeFile } from '../source/ComposeFile.tsx'
+import { BuildSection } from './BuildSection.tsx'
 import { DataTab } from './DataTab.tsx'
 import { DomainsTab } from './DomainsTab.tsx'
 import { FilesTab } from './FilesTab.tsx'
@@ -15,6 +16,7 @@ import { TasksTab } from './TasksTab.tsx'
 
 const CONTENT: Record<string, ComponentType<TabProps>> = {
   source: SourceSection,
+  construction: BuildSection,
   connexion: ConnectionSection,
   domaines: DomainsTab,
   fichiers: FilesTab,
@@ -28,9 +30,9 @@ export function GeneralTab({ target, ...props }: TabProps & { target?: string })
   const [query, setQuery] = useState('')
   const [hidden, setHidden] = useState<string[]>([])
   const root = useRef<HTMLDivElement>(null)
-  const { kind, domains } = props.service
-  // Un Compose fixe ses ressources dans son fichier, et ne dort que s'il a une adresse.
-  const empty = kind === 'compose' && !domains.length ? 'reglages' : ''
+  const { kind, domains, configured } = props.service
+  // La construction se règle une fois le dépôt choisi. Un Compose fixe ses ressources dans son fichier, et ne dort que s'il a une adresse.
+  const empty = kind === 'compose' && !domains.length ? 'reglages' : configured ? '' : 'construction'
   const sections = SETTINGS.filter((section) => section.slug !== empty && allows(props.service, section))
   useEffect(() => {
     if (target) document.getElementById(`reglage-${target}`)?.scrollIntoView({ block: 'start' })

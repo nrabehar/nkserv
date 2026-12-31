@@ -9,6 +9,7 @@ import { useResource } from '@/hooks/useResource'
 import { href, navigate } from '@/hooks/useRoute'
 import { notify } from '@/lib/feedback'
 import { allows, SETTINGS, TABS } from './sections.ts'
+import { DeploymentNotice } from './DeploymentNotice.tsx'
 import { ServiceHeader } from './ServiceHeader.tsx'
 import { DeploymentsTab } from './tabs/DeploymentsTab.tsx'
 import { EnvironmentTab } from './tabs/EnvironmentTab.tsx'
@@ -46,7 +47,8 @@ export function ServicePage({ id, tab = '', item }: { id: string; tab?: string; 
   const active = tabs.find((section) => section.slug === tab)?.slug ?? ''
   const Content = CONTENT[active]
   const save = async (changes: object, deploy = false) => {
-    await api.patch(`/services/${id}`, changes)
+    // Première source : la plateforme donne aussi une adresse.
+    await api.patch(`/services/${id}`, service.configured ? changes : { ...changes, address: true })
     if (deploy) {
       const deployment = await api.post<{ id: string }>(`/services/${id}/deploy`, {})
       notify('Déploiement lancé')
@@ -60,6 +62,7 @@ export function ServicePage({ id, tab = '', item }: { id: string; tab?: string; 
     <div className="@container flex min-h-0 flex-1 flex-col">
       <div className="flex flex-none flex-col gap-3 px-4 pt-4 sm:px-[22px] sm:pt-5">
         <ServiceHeader service={service} reload={reload} />
+        <DeploymentNotice service={service} />
         {service.units.some((unit) => unit.oomKilled) && (
           <Alert variant="destructive">
             <TriangleAlert />
@@ -73,7 +76,9 @@ export function ServicePage({ id, tab = '', item }: { id: string; tab?: string; 
         <TabBar
           label="Service"
           active={active}
-          tabs={tabs.map(({ slug, label }) => ({ key: slug, label, href: href('service', id, slug) }))}
+          tabs={tabs
+            .filter(({ button }) => !button)
+            .map(({ slug, label }) => ({ key: slug, label, href: href('service', id, slug) }))}
         />
       </div>
       <div key={active} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-[22px]">

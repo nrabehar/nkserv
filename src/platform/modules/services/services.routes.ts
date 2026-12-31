@@ -23,11 +23,12 @@ import { ownConnection, tokenFor } from '../git/connections.service.ts'
 import { githubApp } from '../git/github-app.service.ts'
 import { createWebhook, repositoryPath } from '../git/forge.ts'
 import { destroyService } from './service.removal.ts'
-import { addVolume, parseServiceInput } from './service.input.ts'
+import { addVolume, isConfigured, parseServiceInput } from './service.input.ts'
 import { parseEnv } from './service.validation.ts'
 import { measuredUsage } from '../metrics/live.ts'
 import { advise } from './resource-advice.ts'
 import { serviceView } from './service.view.ts'
+import { addPlatformAddress } from '../domains/platform-address.ts'
 import { appsDomainOf } from '../servers/apps-domain.ts'
 
 export async function servicesRoutes(app: FastifyInstance) {
@@ -72,6 +73,7 @@ export async function servicesRoutes(app: FastifyInstance) {
       )
       if (!created) return badRequest('Un service porte déjà ce nom')
       for (const volume of input.volumes) await addVolume(db, created, volume)
+      if (body.address === true) await addPlatformAddress(db, created)
       return created
     })
     await audit(req, 'service.creer', service.id, { kind })
@@ -257,6 +259,14 @@ export async function servicesRoutes(app: FastifyInstance) {
           kind,
         ],
       )
+      // La source vient d'être choisie : l'adresse suit, sans étape de plus.
+      const reachable = isConfigured(service.kind, service.config)
+      if (
+        body.address === true &&
+        !reachable &&
+        !(await queryOne('SELECT 1 FROM domains WHERE service_id = $1', [service.id], db))
+      )
+        await addPlatformAddress(db, { ...service, kind, config: input.config })
     })
     if (picked) await installWebhook(picked.connection, input.config.url, service.id, decrypt(service.hook_secret_enc))
     await audit(req, 'service.modifier', service.id, { champs: Object.keys(body) })

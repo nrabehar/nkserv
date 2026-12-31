@@ -718,6 +718,30 @@ describe('veille, sessions, nommage et suppression de compte', { concurrency: 1 
     await rename(former)
   })
 
+  test('donne une adresse dès que la source est connue, et trouve le port écouté', async () => {
+    const domains = async (id: string) => (await stack.service(id)).domains
+    const later = await stack.demo.expect('POST', `/api/projects/${stack.projectId}/services`, {
+      kind: 'git',
+      name: 'adresse-plus-tard',
+      address: true,
+      deploy: false,
+    })
+    assert.equal((await domains(later.id)).length, 0)
+    const source = { kind: 'image', image: 'traefik/whoami:v1.11', port: 3000, address: true }
+    await stack.demo.expect('PATCH', `/api/services/${later.id}`, source)
+    const [domain] = await domains(later.id)
+    assert.match(domain.hostname, /^adresse-plus-tard-[0-9a-f]{8}\./)
+    assert.equal(domain.verified, true)
+    // Une adresse retirée ne revient pas à l'enregistrement suivant.
+    await stack.demo.expect('DELETE', `/api/domains/${domain.id}`)
+    await stack.demo.expect('PATCH', `/api/services/${later.id}`, source)
+    assert.equal((await domains(later.id)).length, 0)
+    const { id } = await stack.demo.expect('POST', `/api/services/${later.id}/deploy`, {})
+    await stack.waitForLive(later.id, id)
+    assert.equal((await stack.service(later.id)).config.port, 80)
+    await stack.remove(later.id)
+  })
+
   test('supprime un compte avec ses applications', async () => {
     // Les comptes d'essai d'exécutions précédentes partent d'abord.
     for (const account of (await stack.admin.expect('GET', '/api/admin')).users)

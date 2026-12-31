@@ -22,7 +22,11 @@ export const cancelDeploy = (id: string) => running.cancel(id)
 export const deploy = (spec: DeploySpec, emit: (event: DeployEvent) => void) =>
   running.start(spec.deploymentId, emit, (signal, current) => run(spec, signal, current))
 
-async function run(spec: DeploySpec, signal: AbortSignal, emit: (event: DeployEvent) => void): Promise<{ imageMb: number }> {
+async function run(
+  spec: DeploySpec,
+  signal: AbortSignal,
+  emit: (event: DeployEvent) => void,
+): Promise<{ imageMb: number; webPort?: number }> {
   const log = (line: string) => emit({ log: line })
   const limits = spec.limits
   const created: string[] = []
@@ -118,8 +122,7 @@ async function run(spec: DeploySpec, signal: AbortSignal, emit: (event: DeployEv
     }
     // Le premier conteneur a pu faire recréer le groupe par systemd, sans plafond.
     await appCaps.reapply(spec.userId)
-    await waitHealthy(spec, created, log, signal)
-    return { imageMb }
+    return { imageMb, webPort: await waitHealthy(spec, created, log, signal) }
   } catch (error) {
     for (const id of created) {
       const container = await dockerApi('GET', `/containers/${id}/json`).catch(() => null)

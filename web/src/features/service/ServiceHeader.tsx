@@ -1,6 +1,20 @@
 import { cn } from 'cn'
-import { CopyPlus, ExternalLink, FolderInput, Link2, MoreVertical, Play, Rocket, RotateCw, Square, Trash2, X } from 'lucide-react'
+import {
+  CopyPlus,
+  ExternalLink,
+  FolderInput,
+  Link2,
+  MoreVertical,
+  Play,
+  Rocket,
+  RotateCw,
+  Square,
+  SquareTerminal,
+  Trash2,
+  X,
+} from 'lucide-react'
 import type { ServiceDetail } from '@/api/types'
+import { ServiceIcon } from '@/components/common/ServiceIcon'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { Button } from '@/components/ui/button'
 import {
@@ -10,7 +24,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { KIND_ICONS } from '@/features/project/ServiceCard'
 import { href, navigate } from '@/hooks/useRoute'
 import { runAction } from '@/lib/feedback'
 import { KIND_LABELS } from '@/lib/labels'
@@ -25,7 +38,6 @@ export function ServiceHeader({ service, reload }: Props) {
   const { dialog, ...actions } = useServiceActions(reload)
   const domain = mainDomain(service)
   const running = isRunning(service)
-  const Icon = KIND_ICONS[service.kind]
   const deploy = async () => {
     const deployment = await actions.deploy(service)
     if (deployment) navigate('service', service.id, 'deploiements', deployment)
@@ -33,7 +45,7 @@ export function ServiceHeader({ service, reload }: Props) {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <span className="border-border bg-muted text-muted-foreground flex size-9 flex-none items-center justify-center rounded-lg border">
-        <Icon className="size-4.5 stroke-[1.5]" />
+        <ServiceIcon service={service} className="size-5 stroke-[1.5]" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-2">
@@ -63,6 +75,18 @@ export function ServiceHeader({ service, reload }: Props) {
         </div>
       </div>
       <div className="flex flex-none items-center gap-1.5">
+        {service.access !== 'viewer' && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Terminal"
+            title="Terminal"
+            nativeButton={false}
+            render={<a href={href('service', service.id, 'terminal')} />}
+          >
+            <SquareTerminal />
+          </Button>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="outline" size="icon-sm" aria-label="Autres actions" />}>
             <MoreVertical />
@@ -87,9 +111,6 @@ export function ServiceHeader({ service, reload }: Props) {
                 <DropdownMenuSeparator />
               </>
             )}
-            <DropdownMenuItem onClick={copyLink}>
-              <Link2 /> Copier le lien
-            </DropdownMenuItem>
             {service.access === 'owner' && (
               <>
                 <DropdownMenuItem onClick={() => actions.duplicate(service)}>
@@ -117,6 +138,17 @@ export function ServiceHeader({ service, reload }: Props) {
             <Rocket /> <span className="@max-md:sr-only">Déployer</span>
           </Button>
         )}
+        <span aria-hidden className="bg-border mx-0.5 h-5 w-px @max-md:hidden" />
+        <Button
+          variant="outline"
+          size="icon-sm"
+          aria-label="Copier le lien"
+          title="Copier le lien"
+          className="@max-md:hidden"
+          onClick={() => void copyLink()}
+        >
+          <Link2 />
+        </Button>
         <Button
           variant="outline"
           size="icon-sm"

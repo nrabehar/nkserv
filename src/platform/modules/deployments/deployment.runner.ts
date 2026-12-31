@@ -2,7 +2,7 @@ import { allFiles, filesOf } from '../services/service.files.ts'
 import { EventEmitter } from 'node:events'
 import { type DeploySpec } from '../../../shared/types.ts'
 import { config } from '../../core/config.ts'
-import { decrypt } from '../../core/crypto.ts'
+import { decrypt, encrypt } from '../../core/crypto.ts'
 import { queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
 import { recordUsage } from '../billing/usage.ts'
 import { repositoryToken } from '../git/connections.service.ts'
@@ -102,7 +102,7 @@ export async function runDeployment(deployment: Row) {
     }
     for (const unit of spec.units)
       log(`[nkserv] « ${unit.name} » : ${unit.cpu.toLocaleString('fr-FR')} cœur, ${unit.memoryMb} Mo`)
-    const result = await callAgent<{ imageMb: number }>(deployment.server_id, 'deploy', spec, (event) => {
+    const result = await callAgent<{ imageMb: number; webPort?: number }>(deployment.server_id, 'deploy', spec, (event) => {
       if (event.log) log(event.log)
       if (event.phase === 'pulling') pullStarted = Date.now()
       if (event.phase === 'building' && pullStarted) {
@@ -121,6 +121,18 @@ export async function runDeployment(deployment: Row) {
         [deployment.id, result.imageMb],
       )
       await db.query('UPDATE services SET current_deployment = $2 WHERE id = $1', [service.id, deployment.id])
+      if (plan.web && result.webPort && result.webPort !== plan.web.port) {
+        // Le port trouvé vaut pour cette version, un retour vers elle, et les déploiements suivants.
+        const web = { ...plan.web, port: result.webPort }
+        await db.query(
+          "UPDATE deployments SET snapshot = snapshot || jsonb_build_object('web', $2::jsonb, 'enc', $3::text) WHERE id = $1",
+          [deployment.id, JSON.stringify(web), encrypt(JSON.stringify({ ...plan, web }))],
+        )
+        await db.query(
+          "UPDATE services SET config = jsonb_set(config, '{port}', to_jsonb($2::int)) WHERE id = $1 AND (config->>'port')::int = $3",
+          [service.id, web.port, plan.web.port],
+        )
+      }
     })
     log(`[nkserv] En ligne ✓ déploiement terminé en ${Math.round((Date.now() - started) / 1000)} s`)
     setTimeout(() => void retirePrevious(service, deployment).catch((e) => console.error('retrait :', e.message)), 6000) // le temps que le proxy bascule

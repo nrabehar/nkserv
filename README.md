@@ -74,6 +74,8 @@ Un Dockerfile du dépôt les demande avec `ARG NOM`, et la valeur reste alors da
 - **Création** : un service se crée avec son nom et son type ; la source se règle ensuite dans le service.
 - **Domaines** : aucun n’est créé d’office. Un service est en ligne quand vous en ajoutez un, saisi ou généré
   (sans nom de domaine à vous, sous `<adresse>.sslip.io`).
+- **Mise en ligne** : choisir un modèle, une image ou un dépôt suffit. Le premier projet, l’adresse et le premier
+  déploiement suivent tout seuls, et nkserv trouve le port si l’application n’écoute pas sur celui prévu.
 - **Domaines** : page de maintenance, redirections de chemins, et envoi des autres adresses vers l’adresse principale.
 - **Registres privés** : la page Intégrations enregistre les identifiants utilisés pour télécharger les images.
 - **Conseils de ressources** : l’aperçu d’un service propose une taille d’après la consommation mesurée. Il faut une

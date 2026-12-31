@@ -3,6 +3,7 @@ import type { Me, Project } from '@/api/types'
 import { Loading } from '@/components/common/Loading'
 import { Stat } from '@/components/common/Stat'
 import type { DeploymentEntry } from '@/features/deployments/DeploymentList'
+import { EmptyCanvas } from '@/features/project/canvas/EmptyCanvas'
 import { useResource } from '@/hooks/useResource'
 import { href } from '@/hooks/useRoute'
 import { formatDay, formatMb } from '@/lib/format'
@@ -19,6 +20,13 @@ export function HomePage({ me }: { me: Me }) {
   const { data: projects, error, reload } = useResource<Project[]>('/projects', 4000)
   const { data: deployments } = useResource<DeploymentEntry[]>('/deployments', 8000)
   if (!projects) return <Loading error={error} onRetry={reload} />
+  // Rien encore : on choisit tout de suite quoi mettre en ligne, sans créer de projet d'abord.
+  if (!projects.length)
+    return (
+      <div className="relative min-h-[560px] flex-1">
+        <EmptyCanvas canCreate={me.status === 'active'} />
+      </div>
+    )
   const services = projects.flatMap((project) => project.services)
   const last = (...statuses: string[]) => services.filter((service) => statuses.includes(service.lastDeployment?.status ?? ''))
   const deploying = last(...PENDING)
