@@ -8,8 +8,7 @@ import { notify, runAction } from '@/lib/feedback'
 type Status = { app: { name: string; htmlUrl: string; webhooks: boolean } | null; canCreate: boolean; reachable: boolean }
 
 const OUTCOMES: Record<string, string> = {
-  cree: 'Application GitHub créée. Vous pouvez connecter votre compte.',
-  connecte: 'Compte GitHub connecté',
+  connecte: 'Compte GitHub connecté. Choisissez un dépôt.',
   attente: 'Demande envoyée. Un propriétaire de l’organisation doit l’accepter, puis recommencez.',
   refuse: 'GitHub n’a rien connecté. Recommencez depuis ce bouton.',
   echec: 'GitHub a refusé la demande. Réessayez dans un instant.',
@@ -29,9 +28,10 @@ export function useGithubOutcome() {
 }
 
 /** GitHub crée l'application à partir de ce formulaire : personne ne recopie de clé ni de jeton. */
-async function createApp(organization: string) {
+async function createApp(organization: string, returnTo?: string) {
   const { action, manifest } = await api.post<{ action: string; manifest: string }>('/admin/github-app/manifest', {
     organization,
+    returnTo,
   })
   const form = document.createElement('form')
   form.method = 'post'
@@ -45,22 +45,22 @@ async function createApp(organization: string) {
   form.submit()
 }
 
-export function GithubConnect() {
+/** `returnTo` : l'écran où revenir après GitHub. */
+export const connectUrl = (returnTo?: string, more = false) =>
+  `/api/git/github/connect?${new URLSearchParams({ ...(more ? { ajouter: '1' } : {}), ...(returnTo ? { retour: returnTo } : {}) })}`
+
+/** Un seul bouton : la première fois, GitHub crée aussi l'application de la plateforme. */
+export function GithubConnect({ returnTo, more }: { returnTo?: string; more?: boolean }) {
   const { data } = useResource<Status>('/git/github')
   const [forOrganization, setForOrganization] = useState(false)
   const [organization, setOrganization] = useState('')
   if (!data) return null
   if (data.app)
     return (
-      <div className="grid gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button nativeButton={false} render={<a href="/api/git/github/connect" />}>
-            Connecter GitHub
-          </Button>
-          <Button variant="ghost" nativeButton={false} render={<a href="/api/git/github/connect?ajouter=1" />}>
-            Ajouter un compte ou des dépôts
-          </Button>
-        </div>
+      <div className="grid justify-items-start gap-2">
+        <Button nativeButton={false} render={<a href={connectUrl(returnTo, more)} />}>
+          {more ? 'Ajouter un compte ou des dépôts' : 'Connecter GitHub'}
+        </Button>
         <p className="text-muted-foreground text-xs">
           GitHub vous demande quels dépôts partager.{' '}
           {data.app.webhooks
@@ -69,33 +69,40 @@ export function GithubConnect() {
         </p>
       </div>
     )
-  if (!data.canCreate) return <p className="text-muted-foreground text-sm">L’administrateur doit d’abord activer GitHub.</p>
-  return (
-    <div className="grid gap-3">
+  if (!data.canCreate)
+    return (
       <p className="text-muted-foreground text-sm">
-        Une seule fois pour toute la plateforme. GitHub crée l’application et renvoie les clés à nkserv.
+        L’administrateur de la plateforme doit d’abord connecter GitHub une fois. En attendant, « Autre dépôt » accepte une
+        adresse.
       </p>
-      <SwitchInput label="Au nom d’une organisation" checked={forOrganization} onCheckedChange={setForOrganization} />
-      {forOrganization && (
-        <TextInput
-          label="Organisation GitHub"
-          name="organization"
-          value={organization}
-          onChange={(event) => setOrganization(event.target.value)}
-        />
-      )}
-      {!data.reachable && (
-        <p className="text-muted-foreground text-xs">
-          Cette adresse n’est pas accessible depuis Internet : les dépôts seront listés, mais un push ne déploiera pas.
-        </p>
-      )}
+    )
+  return (
+    <div className="grid justify-items-start gap-3">
       <Button
-        className="justify-self-start"
         disabled={forOrganization && !organization.trim()}
-        onClick={() => runAction(() => createApp(forOrganization ? organization.trim() : ''))}
+        onClick={() => runAction(() => createApp(forOrganization ? organization.trim() : '', returnTo))}
       >
-        Créer l’application GitHub
+        Connecter GitHub
       </Button>
+      <p className="text-muted-foreground text-xs">
+        GitHub propose de créer l’application de la plateforme, puis demande quels dépôts partager. Validez les deux écrans : rien
+        à copier.
+        {!data.reachable && ' Cette adresse n’est pas accessible depuis Internet : un push ne déploiera pas tout seul.'}
+      </p>
+      <details className="w-full text-sm">
+        <summary className="text-muted-foreground cursor-pointer text-xs">Créer l’application dans une organisation</summary>
+        <div className="grid gap-3 pt-3">
+          <SwitchInput label="Au nom d’une organisation" checked={forOrganization} onCheckedChange={setForOrganization} />
+          {forOrganization && (
+            <TextInput
+              label="Organisation GitHub"
+              name="organization"
+              value={organization}
+              onChange={(event) => setOrganization(event.target.value)}
+            />
+          )}
+        </div>
+      </details>
     </div>
   )
 }

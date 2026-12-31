@@ -967,18 +967,23 @@ describe('application GitHub', { concurrency: 1 }, () => {
     const asked = await fetch(`${BASE_URL}/api/admin/github-app/manifest`, {
       method: 'POST',
       headers: { cookie: stack.admin.cookie, origin: ORIGIN, 'content-type': 'application/json' },
-      body: '{}',
+      body: JSON.stringify({ returnTo: 'service/abc' }),
     })
     const { action } = (await asked.json()) as { action: string }
     const back = `/api/git/github/created?code=code-application&state=${stateOf(action)}`
     assert.match((await visit(back, '')).headers.get('location')!, /github=refuse/)
-    assert.match((await visit(back, cookieOf(asked))).headers.get('location')!, /github=cree/)
+    // L'application créée, GitHub enchaîne sur le choix des dépôts puis rend l'écran de départ.
+    const made = await visit(back, cookieOf(asked))
+    const install = made.headers.get('location')!
+    assert.match(install, /\/apps\/nkserv-essai\/installations\/new/)
+    const next = `/api/git/github/callback?code=bon-code&installation_id=11&state=${stateOf(install)}`
+    assert.match((await visit(next, cookieOf(made))).headers.get('location')!, /github=connecte#\/service\/abc$/)
     assert.equal((await stack.demo.expect('GET', '/api/git/github')).app.name, 'nkserv-essai')
 
-    const start = await visit('/api/git/github/connect', stack.demo.cookie)
+    const start = await visit('/api/git/github/connect?retour=https://pirate.test', stack.demo.cookie)
     const state = stateOf(start.headers.get('location')!)
     const done = await visit(`/api/git/github/callback?code=bon-code&state=${state}`, cookieOf(start))
-    assert.match(done.headers.get('location')!, /github=connecte/)
+    assert.match(done.headers.get('location')!, /github=connecte#\/integrations\/depots$/)
     const connections = (await stack.demo.expect('GET', '/api/git/connections')).filter((entry: any) => entry.app)
     assert.deepEqual(connections.map((entry: any) => entry.login).sort(), ['mon-equipe', 'moi'].sort())
     const mine = connections.find((entry: any) => entry.login === 'moi')

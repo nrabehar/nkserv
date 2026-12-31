@@ -139,6 +139,9 @@ export type ServiceDetail = ServiceSummary & {
   compose?: string
   connection?: string
   hasGitToken: boolean
+  /** Compte GitHub connecté dont vient le dépôt. */
+  connectionId: string | null
+  pushAnnounced: boolean
   hook?: { url: string; secret: string }
   domains: Domain[]
   /** Conteneurs d'un fichier Compose et leur port déclaré. */

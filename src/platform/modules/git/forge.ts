@@ -35,11 +35,21 @@ export async function whoami(connection: Connection): Promise<string> {
   return String(user.login ?? user.username ?? badRequest('Réponse inattendue de la forge'))
 }
 
+async function allPages(connection: Connection, path: string): Promise<any[]> {
+  const rows: any[] = []
+  for (let page = 1; page <= 5; page++) {
+    const found = await call(connection, `${path}&page=${page}`)
+    rows.push(...found)
+    if (found.length < 100) break
+  }
+  return rows
+}
+
 export async function listRepositories(connection: Connection): Promise<Repository[]> {
   const github = connection.provider === 'github'
   const rows = connection.app
     ? await installationRepositories(connection.token)
-    : await call(
+    : await allPages(
         connection,
         github ? '/user/repos?per_page=100&sort=pushed' : '/projects?membership=true&per_page=100&order_by=last_activity_at',
       )

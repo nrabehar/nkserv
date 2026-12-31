@@ -6,7 +6,7 @@ import { Loading } from '@/components/common/Loading'
 import { SectionSwitch } from '@/components/layout/SectionSwitch'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { useResource } from '@/hooks/useResource'
-import { href } from '@/hooks/useRoute'
+import { href, navigate } from '@/hooks/useRoute'
 import { notify } from '@/lib/feedback'
 import { allows, SERVICE_SECTIONS } from './sections.ts'
 import { ServiceHeader } from './ServiceHeader.tsx'
@@ -27,7 +27,8 @@ const TerminalTab = lazy(() => import('./tabs/TerminalTab.tsx').then((m) => ({ d
 export type TabProps = {
   service: ServiceDetail
   reload: () => Promise<void>
-  save: (changes: object) => Promise<void>
+  /** `deploy` : déploie aussitôt et ouvre le déploiement. */
+  save: (changes: object, deploy?: boolean) => Promise<void>
   /** Élément ouvert dans l'onglet, par exemple un déploiement. */
   item?: string
 }
@@ -53,8 +54,14 @@ export function ServicePage({ id, tab = '', item }: { id: string; tab?: string; 
   const sections = SERVICE_SECTIONS.flatMap((group) => group.sections).filter((section) => allows(service, section))
   const active = sections.find((section) => section.slug === tab) ?? sections[0]!
   const Content = CONTENT[active.slug]!
-  const save = async (changes: object) => {
+  const save = async (changes: object, deploy = false) => {
     await api.patch(`/services/${id}`, changes)
+    if (deploy) {
+      const deployment = await api.post<{ id: string }>(`/services/${id}/deploy`, {})
+      notify('Déploiement lancé')
+      navigate('service', id, 'deploiements', deployment.id)
+      return reload()
+    }
     notify('Enregistré. Déployez pour appliquer.')
     await reload()
   }

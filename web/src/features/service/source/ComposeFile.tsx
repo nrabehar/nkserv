@@ -3,11 +3,15 @@ import { FileButton } from '@/components/common/FileButton'
 import { api } from '@/api/client'
 import { type FormValues, SelectInput, SwitchInput, TextArea, TextInput } from '@/components/common/Form'
 import { COMPOSE_TEMPLATES } from '@/features/new-service/presets'
+import { Button } from '@/components/ui/button'
+import { href } from '@/hooks/useRoute'
 import { notify } from '@/lib/feedback'
 import { randomSecret } from '@/lib/suggest'
 import { SettingsForm, toChanges } from '../SettingsForm.tsx'
 import type { TabProps } from '../ServicePage.tsx'
-import { GitFields } from './GitFields.tsx'
+import { canPick, GitFields } from './GitFields.tsx'
+import { type Origin, type RepositoryOrigin, useOrigin } from './origins.ts'
+import { OriginTabs } from './OriginTabs.tsx'
 
 type Props = Pick<TabProps, 'service' | 'save' | 'reload'>
 const usesRepository = (compose: string) => /^\s+build\s*:/m.test(compose)
@@ -17,7 +21,11 @@ const OPTIONS = [...COMPOSE_TEMPLATES.map((template) => template.label), OWN].ma
 /** Le fichier est écrit ici, ou suivi dans un dépôt et relu à chaque déploiement. */
 export function ComposeFile({ service, save, reload }: Props) {
   const [followed, setFollowed] = useState(!!service.config.composePath)
-  const submit = async (values: FormValues) => {
+  const repository = useOrigin(service)
+  const submit = async (values: FormValues, deploy: boolean) => {
+    if (followed && !values.url) throw new Error('Choisissez un dépôt')
+    // Un déploiement relit le dépôt de toute façon.
+    if (deploy) return save({ ...toChanges(values), ...(followed ? {} : { composePath: '' }) }, true)
     await save({ ...toChanges(values), ...(followed ? {} : { composePath: '' }) })
     // Lu tout de suite : une erreur se voit ici, et les conteneurs sont connus pour les domaines.
     if (followed) {
@@ -31,22 +39,34 @@ export function ComposeFile({ service, save, reload }: Props) {
       title="Fichier Compose"
       description="Chaque conteneur garde les limites indiquées dans le fichier."
       onSubmit={submit}
+      deployable={!service.deployments.length}
+      ready={!followed || canPick(repository)}
+      header={
+        <>
+          <SwitchInput
+            label="Suivre un dépôt Git"
+            hint="Le fichier, et ceux qu’il monte, sont relus à chaque déploiement."
+            checked={followed}
+            onCheckedChange={setFollowed}
+          />
+          {followed && <OriginTabs value={repository.origin} onChange={(value) => repository.setOrigin(value as Origin)} />}
+        </>
+      }
     >
-      <SwitchInput
-        label="Suivre un dépôt Git"
-        hint="Le fichier, et ceux qu’il monte, sont relus à chaque déploiement."
-        checked={followed}
-        onCheckedChange={setFollowed}
-      />
-      {followed ? <FollowedFile service={service} /> : <WrittenFile service={service} />}
+      {followed ? (
+        <FollowedFile service={service} repository={repository} />
+      ) : (
+        <WrittenFile service={service} repository={repository} />
+      )}
     </SettingsForm>
   )
 }
 
-function FollowedFile({ service }: Pick<Props, 'service'>) {
+function FollowedFile({ service, repository }: Pick<Props, 'service'> & { repository: RepositoryOrigin }) {
+  if (!canPick(repository)) return <GitFields service={service} repository={repository} compose />
   return (
     <>
-      <GitFields service={service} compose />
+      <GitFields service={service} repository={repository} compose />
       <TextInput
         label="Fichier dans le dépôt"
         name="composePath"
@@ -64,7 +84,7 @@ function FollowedFile({ service }: Pick<Props, 'service'>) {
   )
 }
 
-function WrittenFile({ service }: Pick<Props, 'service'>) {
+function WrittenFile({ service, repository }: Pick<Props, 'service'> & { repository: RepositoryOrigin }) {
   const [text, setText] = useState(service.compose ?? '')
   const [chosen, setChosen] = useState(OWN)
   // Un seul mot de passe par pile : ses services doivent s'accorder.
@@ -94,7 +114,18 @@ function WrittenFile({ service }: Pick<Props, 'service'>) {
         hint="Les « ${NOM} » prennent leur valeur dans l’onglet Variables. Les options qui donnent accès au serveur sont refusées."
         required
       />
-      {usesRepository(text) && <GitFields service={service} compose />}
+      {usesRepository(text) && (
+        <>
+          <OriginTabs value={repository.origin} onChange={(value) => repository.setOrigin(value as Origin)} />
+          {canPick(repository) ? (
+            <GitFields service={service} repository={repository} compose />
+          ) : (
+            <Button className="justify-self-start" nativeButton={false} render={<a href={href('integrations', 'depots')} />}>
+              Connecter un compte
+            </Button>
+          )}
+        </>
+      )}
     </>
   )
 }

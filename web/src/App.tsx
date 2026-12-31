@@ -11,6 +11,7 @@ import { SignedOut } from '@/features/auth/SignedOut'
 import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage'
 import { HomePage } from '@/features/home/HomePage'
 import { ProjectsPage } from '@/features/projects/ProjectsPage'
+import { useGithubOutcome } from '@/features/account/GithubConnect'
 import { useRoute } from '@/hooks/useRoute'
 import { useSession } from '@/hooks/useSession'
 
@@ -36,6 +37,7 @@ const AdminPage = lazy(() => import('@/features/admin/AdminPage').then((m) => ({
 export function App() {
   const { me, error, refresh, signOut } = useSession()
   const { page } = useRoute()
+  useGithubOutcome()
   const reset = page.startsWith('mot-de-passe?jeton=') ? page.split('=')[1] : undefined
   return (
     <TooltipProvider>

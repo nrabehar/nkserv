@@ -147,6 +147,9 @@ export async function servicesRoutes(app: FastifyInstance) {
         secrets && service.kind === 'compose' && service.config.composeEnc ? decrypt(service.config.composeEnc) : undefined,
       connection: secrets && service.kind === 'database' ? databaseUrl(service, password) : undefined,
       hasGitToken: service.access === 'owner' && !!service.git_token_enc,
+      connectionId: service.access === 'owner' ? service.git_connection_id : null,
+      // L'application GitHub annonce les push elle-même.
+      pushAnnounced: !!service.git_connection_id && !!(await githubApp())?.webhooks,
       hook:
         service.access === 'owner' && service.config.url
           ? { url: `${config.publicUrl}/hooks/${service.id}`, secret: decrypt(service.hook_secret_enc) }
