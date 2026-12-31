@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { dockerApi, ignoreMissing, withQuery } from '../docker/client.ts'
+import { ensureImage } from '../docker/ensure-image.ts'
 
 export const PROXY_CONTAINER = 'nkserv-traefik'
 const EDGE_NETWORK = 'nkserv-edge'
@@ -65,6 +66,8 @@ export async function ensureProxy(options: {
   const fingerprint = createHash('sha256').update(JSON.stringify(config)).digest('hex')
   const kept = await isCurrent(fingerprint)
   if (!kept) {
+    // Avant de retirer l'ancien proxy : un téléchargement impossible ne coupe rien.
+    await ensureImage(IMAGE)
     await dockerApi('DELETE', `/containers/${PROXY_CONTAINER}?force=1`).catch(ignoreMissing)
     await dockerApi('POST', `/containers/create?name=${PROXY_CONTAINER}`, {
       ...config,

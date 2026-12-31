@@ -1,7 +1,8 @@
 // Archive d'un volume, faite par un conteneur jetable sans réseau. Le volume n'est jamais exposé au serveur.
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { dockerApi, dockerRequest, ignoreMissing, readText, withQuery } from '../docker/client.ts'
+import { dockerApi, ignoreMissing } from '../docker/client.ts'
+import { ensureImage } from '../docker/ensure-image.ts'
 import { execInContainer } from '../docker/exec.ts'
 import { listContainers } from './containers.ts'
 import { backupPath, volumeName } from './names.ts'
@@ -13,9 +14,7 @@ const IMAGE = 'busybox:stable'
 export type VolumeTarget = { serviceId: string; backupId: string; volumeId: string }
 
 async function withHelper<T>(volumeId: string, writable: boolean, use: (container: string) => Promise<T>): Promise<T> {
-  await dockerApi('GET', `/images/${IMAGE}/json`).catch(async () => {
-    await readText(await dockerRequest('POST', withQuery('/images/create', { fromImage: 'busybox', tag: 'stable' })))
-  })
+  await ensureImage(IMAGE)
   const { Id } = await dockerApi('POST', '/containers/create', {
     Image: IMAGE,
     Cmd: ['sleep', '3600'],
