@@ -22,6 +22,8 @@ Deux chemins :
    reporté.
 6. **Supprimer Dokploy.** Une archive de sa base et de ses réglages est gardée dans `/var/backups/nkserv`. Les anciens volumes
    ne sont effacés que si vous le demandez, et seulement ceux dont la copie finale a été vérifiée.
+   Docker reste en mode Swarm, sans aucun service. Ne pas lancer `docker swarm leave` pendant que des sites tournent : Docker
+   oublierait les noms de leurs conteneurs, jusqu'à leur redémarrage.
 7. Régler le domaine de l'interface dans **Administration → Domaine**. L'application GitHub prévient alors nkserv à cette
    adresse.
 

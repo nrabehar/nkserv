@@ -606,11 +606,7 @@ export async function dokployRemove(params: Removal) {
   }
   for (const image of lines(await run('image', 'ls', '--format', '{{.Repository}}:{{.Tag}}')))
     if (image.startsWith('dokploy/')) await quiet(run('image', 'rm', image))
-  // Swarm ne servait qu'à Dokploy s'il ne reste ni service, ni réseau à lui, ni autre machine.
-  const [others, nodes] = [await quiet(allServices()), await quiet(run('node', 'ls', '-q'))]
-  const networks = lines(await run('network', 'ls', '--filter', 'scope=swarm', '--format', '{{.Name}}'))
-  const free = Array.isArray(others) && !others.length && networks.every((name) => name === 'ingress')
-  if (free && lines(String(nodes ?? '')).length === 1) await quiet(run('swarm', 'leave', '--force'))
+  // Docker reste en mode Swarm, vide : le quitter efface les noms réseau de tous les conteneurs en marche, donc les sites.
   await rm(stateFile(), { force: true })
   return { left }
 }
