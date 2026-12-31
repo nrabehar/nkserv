@@ -3,7 +3,7 @@ import { build } from '../build/builder.ts'
 import { dockerApi, ignoreMissing } from '../docker/client.ts'
 import { containerConfig, listContainers, removeContainer, writeFiles } from './containers.ts'
 import { applyEgressRules, createProjectNetwork } from './egress.ts'
-import { waitHealthy } from './health.ts'
+import { waitDependency, waitHealthy } from './health.ts'
 import { pullLimited } from './images.ts'
 import { tailLogs } from './logs.ts'
 import { networkName } from './names.ts'
@@ -104,6 +104,7 @@ async function run(
         'nkserv.deployment': spec.deploymentId,
         'nkserv.unit': unit.name,
         'nkserv.memory': String(unit.memoryMb),
+        ...(unit.once ? { 'nkserv.once': '1' } : {}),
       }
       for (const volume of unit.volumes)
         await ensureVolume(volume.id, volume.sizeMb, { 'nkserv.user': spec.userId, 'nkserv.service': spec.serviceId })
@@ -117,6 +118,10 @@ async function run(
       created.push(Id)
       await writeFiles(Id, unit.files)
       log(`[nkserv] Conteneur « ${unit.name} » créé`)
+      for (const wanted of unit.waitFor ?? []) {
+        const index = spec.units.findIndex((entry) => entry.name === wanted.unit)
+        if (created[index]) await waitDependency(created[index], wanted, log, signal)
+      }
       await dockerApi('POST', `/containers/${Id}/start`)
       log(`[nkserv] « ${unit.name} » démarré (${unit.cpu.toLocaleString('fr-FR')} cœur, ${unit.memoryMb} Mo)`)
     }

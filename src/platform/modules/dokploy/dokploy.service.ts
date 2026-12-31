@@ -15,6 +15,8 @@ import { parseCertificate } from '../domains/certificate.ts'
 import { insertProject } from '../environments/environments.service.ts'
 import { installationLogin, moveWebhook, type OwnApp, readOwnApp } from '../git/github-app.service.ts'
 import { reachableFromInternet } from '../git/github-manifest.ts'
+import { overflows } from '../billing/plans.service.ts'
+import { applyLimitsToServers } from '../quotas/apply-limits.ts'
 import { getUser, mergeLimits } from '../quotas/quotas.service.ts'
 import { callAgent, isServerOnline } from '../servers/agent-hub.ts'
 import { LOCAL_SERVER } from '../servers/apps-domain.ts'
@@ -55,6 +57,8 @@ type State = {
   projects: Record<string, string>
   items: Record<string, Item>
   webhooks: Record<string, string>
+  /** Limites d'avant la reprise, par compte nkserv : elle les élargit, le temps de finir. */
+  limits: Record<string, Record<string, number>>
   invitations: { email: string; link: string }[]
   switchedAt?: string
   archive?: string
@@ -73,8 +77,10 @@ let job: { name: string; step: string; error?: string; running: boolean } | null
 const journal: { at: string; line: string }[] = []
 
 function fresh(): State {
-  return { phase: 'neuf', choices: {}, accounts: {}, projects: {}, items: {}, webhooks: {}, invitations: [] }
+  return { phase: 'neuf', choices: {}, accounts: {}, projects: {}, items: {}, webhooks: {}, limits: {}, invitations: [] }
 }
+
+export const dokployBusy = () => !!job?.running
 
 const say = (line: string) => {
   if (job) job.step = line
@@ -84,7 +90,12 @@ const say = (line: string) => {
 
 export async function loadDokploy() {
   const row = await queryOne('SELECT value_enc FROM platform_settings WHERE key = $1', [KEY])
-  if (row) state = { ...fresh(), ...JSON.parse(decrypt(row.value_enc)) }
+  if (row) {
+    const saved: State = JSON.parse(decrypt(row.value_enc))
+    // Avant la 0.1.3, rien ne notait les limites élargies par la reprise : ces comptes reviendront à leur offre.
+    saved.limits ??= Object.fromEntries(Object.values(saved.accounts).map((id) => [id, {}]))
+    state = { ...fresh(), ...saved }
+  }
   // Une reprise coupée par un redémarrage n'est pas finie : elle repartira de cet élément.
   for (const item of Object.values(state.items))
     if (item.status === 'en cours') Object.assign(item, { status: 'échec', error: 'interrompu : relancer la reprise' })
@@ -237,6 +248,8 @@ async function raiseLimits(userId: string, projects: ProjectPlan[]) {
   const sum = (value: (service: ServicePlan) => number) => services.reduce((total, service) => total + value(service), 0)
   const memory = (service: ServicePlan) =>
     service.body.memoryMb ??
+    // Un fichier suivi dans un dépôt n'est pas encore lu : de quoi loger une application, sa base et son cache.
+    (service.project ? 4096 : undefined) ??
     [...String(service.body.compose ?? '').matchAll(/mem_limit: "?(\d+)m/g)].reduce(
       (total, match) => total + Number(match[1]),
       512,
@@ -262,10 +275,30 @@ async function raiseLimits(userId: string, projects: ProjectPlan[]) {
     buildTimeoutSec: 1800,
     queuedDeployments: 10,
   }
+  state.limits[userId] ??= user.limit_overrides
+  await save()
   const overrides = { ...user.limit_overrides }
   for (const [name, value] of Object.entries(wanted) as [keyof typeof wanted, number][])
     if (value > limits[name]) overrides[name] = value
   await queryMany('UPDATE users SET limit_overrides = $2 WHERE id = $1', [userId, JSON.stringify(overrides)])
+}
+
+/** Tout tourne : chaque compte retrouve les limites de son offre, sauf si ses services n'y tiennent pas. */
+async function restoreLimits() {
+  for (const [userId, before] of Object.entries(state.limits)) {
+    const user = await getUser(userId).catch(() => undefined)
+    const over = user && (await overflows({ ...user, limit_overrides: before }, user.limits))
+    if (over?.length) {
+      say(`${user!.email} dépasse son offre « ${user!.plan_name} » (${over.join(', ')}) : lui donner une offre plus grande`)
+      continue
+    }
+    if (user) {
+      await queryMany('UPDATE users SET limit_overrides = $2 WHERE id = $1', [userId, JSON.stringify(before)])
+      await applyLimitsToServers(userId)
+    }
+    delete state.limits[userId]
+  }
+  await save()
 }
 
 /** Dokploy enregistre l'adresse de l'application : son nom, unique sur GitHub, en est la fin. */
@@ -343,11 +376,7 @@ export function prepare(app: FastifyInstance, wanted: Choices) {
     await save()
     for (const plan of source.projects.flatMap(servicesOf)) if (!plan.blocked) await sizeVolumes(plan)
     const owners = new Set(source.projects.map((project) => project.owner))
-    for (const owner of owners)
-      await raiseLimits(
-        state.accounts[owner]!,
-        source.projects.filter((project) => project.owner === owner),
-      )
+    for (const owner of owners) await raiseFor(source, owner)
     for (const project of source.projects) await prepareProject(app, source, project)
     // Suspendu dans Dokploy, donc ici aussi. Le propriétaire d'un projet garde son compte : ses sites s'arrêteraient.
     for (const account of source.accounts.filter((entry) => entry.banned && !owners.has(entry.id)))
@@ -360,6 +389,12 @@ export function prepare(app: FastifyInstance, wanted: Choices) {
     say(failed ? `Terminé, ${failed} service(s) à revoir` : 'Tout est repris et vérifié. Dokploy tourne toujours.')
   })
 }
+
+const raiseFor = (source: Source, owner: string) =>
+  raiseLimits(
+    state.accounts[owner]!,
+    source.projects.filter((project) => project.owner === owner),
+  )
 
 async function track(project: ProjectPlan, service: ServicePlan) {
   const old = state.items[service.id]
@@ -420,10 +455,59 @@ async function prepareProject(app: FastifyInstance, source: Source, project: Pro
         item.notes = [...new Set(plan.notes)]
         await save()
       }
+      await retryTogether(nkserv, environment.services, started, (plan) =>
+        prepareService(nkserv, source, {
+          plan,
+          item: state.items[plan.id]!,
+          projectId: id,
+          environmentId,
+          userId,
+          targets,
+          done: false,
+        }),
+      )
       // Rien ne tourne en double avec Dokploy : ni tâche, ni envoi, ni mémoire occupée pour rien.
       for (const serviceId of started) await nkserv.send('POST', `/services/${serviceId}/stop`, {}).catch(() => {})
     }
   })
+}
+
+/**
+ * Essayé seul, un service peut échouer parce qu'il en appelle un autre du même projet, arrêté après son propre essai.
+ * Ceux qui marchent sont remis en route le temps de réessayer les autres. `started` : à arrêter ensuite.
+ */
+async function retryTogether(
+  nkserv: Writer,
+  plans: ServicePlan[],
+  started: string[],
+  attempt: (plan: ServicePlan) => Promise<void>,
+) {
+  const failed = () => plans.filter((plan) => state.items[plan.id]!.status === 'échec' && state.items[plan.id]!.serviceId)
+  const start = async (plan: ServicePlan) => {
+    const { serviceId } = state.items[plan.id]!
+    if (!serviceId || started.includes(serviceId) || !plan.running || isBase(plan)) return
+    started.push(serviceId)
+    await startAndWait(nkserv, serviceId, plan.name).catch((error) => say(`${plan.name} : ${error.message}`))
+  }
+  if (!failed().length || !plans.some((plan) => state.items[plan.id]!.status === 'repris')) return
+  for (let before = Infinity; failed().length && failed().length < before;) {
+    before = failed().length
+    for (const plan of plans) if (state.items[plan.id]!.status === 'repris') await start(plan)
+    for (const plan of failed()) {
+      const item = state.items[plan.id]!
+      say(`${plan.name} : nouvel essai avec les autres services du projet`)
+      try {
+        await attempt(plan)
+        Object.assign(item, { status: 'repris', error: undefined })
+        await start(plan)
+      } catch (error) {
+        item.error = (error as Error).message
+        say(`${plan.name} : ${item.error}`)
+      }
+      item.notes = [...new Set(plan.notes)]
+      await save()
+    }
+  }
 }
 
 const isBase = (plan: ServicePlan) => !!plan.database || !!plan.cold
@@ -725,6 +809,9 @@ export function switchOver(app: FastifyInstance, options: { force?: boolean }) {
         .map((plan) => ({ plan, item: state.items[plan.id]! })),
     )
     const settings = source.tables.webServerSettings![0]
+    // Remises à l'offre depuis la reprise, elles empêcheraient les services de démarrer.
+    for (const project of source.projects) project.owner = state.choices.owners?.[project.id] ?? project.owner
+    for (const owner of new Set(source.projects.map((project) => project.owner))) await raiseFor(source, owner)
     try {
       await finalCopy(app, plans)
     } catch (error) {
@@ -762,7 +849,17 @@ export function switchOver(app: FastifyInstance, options: { force?: boolean }) {
         item.error = `ne démarre pas : ${error.message}`
       })
     }
+    // Démarré avant celui dont il dépend, un service a pu tomber : tout tourne maintenant.
+    for (const { plan, item } of plans.filter((entry) => entry.item.error && entry.plan.running)) {
+      say(`Nouvel essai de ${plan.name}`)
+      await stopHere(app, [item])
+      await asOwner(app, item, (nkserv) => startAndWait(nkserv, item.serviceId!, plan.name)).then(
+        () => (item.error = undefined),
+        () => {},
+      )
+    }
     await moveWebhooks()
+    await restoreLimits().catch((error) => say(`Limites non remises à l’offre : ${error.message}`))
     const down = plans.filter(({ item }) => item.error)
     say(down.length ? `Basculé, mais ${down.length} service(s) ne démarrent pas` : 'Basculé : nkserv sert tous les sites')
   })

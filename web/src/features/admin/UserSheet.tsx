@@ -1,3 +1,5 @@
+import { RotateCcw } from 'lucide-react'
+import { useState } from 'react'
 import { api } from '@/api/client'
 import type { AdminUser, Me, Plan } from '@/api/types'
 import { confirm } from '@/components/common/confirm'
@@ -11,6 +13,7 @@ import { formatDay, formatMb, formatNumber } from '@/lib/format'
 import { AccessSection } from './AccessSection.tsx'
 import { SubscriptionEnd } from './SubscriptionEnd.tsx'
 import { LimitFields, readLimits } from './LimitFields.tsx'
+import { resetLimits } from './resetLimits.ts'
 
 type Props = { user?: AdminUser; plans: Plan[]; reload: () => Promise<void>; onClose: () => void }
 
@@ -30,6 +33,10 @@ function UserForms({ user, plans, reload, onClose }: Props & { user: AdminUser }
   // Son propre accès se change depuis la page Compte.
   const { data: me } = useResource<Me>('/me')
   const self = me?.id === user.id
+  const [planId, setPlanId] = useState(user.planId)
+  const plan = plans.find((entry) => entry.id === planId)
+  // Une autre offre apporte ses propres limites.
+  const overrides = planId === user.planId ? user.overrides : {}
   const active = user.status === 'active'
   const toggleStatus = async () => {
     const accepted = await confirm({
@@ -75,12 +82,20 @@ function UserForms({ user, plans, reload, onClose }: Props & { user: AdminUser }
           <SelectInput
             label="Offre"
             name="planId"
-            options={plans.map((plan) => ({ value: plan.id, label: plan.name }))}
-            defaultValue={user.planId}
+            options={plans.map(({ id, name }) => ({ value: id, label: name }))}
+            value={planId}
+            onValueChange={setPlanId}
           />
           <p className="text-muted-foreground text-xs">Chaque limite suit l'offre tant que vous ne la changez pas.</p>
-          <LimitFields values={user.overrides} inherited={user.limits} />
-          <SubmitButton className="justify-self-end">Enregistrer les limites</SubmitButton>
+          <LimitFields key={planId + JSON.stringify(overrides)} values={overrides} inherited={plan?.limits} />
+          <div className="flex flex-wrap justify-end gap-2">
+            {Object.keys(user.overrides).length > 0 && (
+              <Button type="button" variant="outline" onClick={() => void resetLimits([user], reload)}>
+                <RotateCcw /> Remettre les limites de l'offre
+              </Button>
+            )}
+            <SubmitButton>Enregistrer les limites</SubmitButton>
+          </div>
         </Form>
         {me && !self && (
           <>

@@ -88,7 +88,7 @@ export async function runDeployment(deployment: Row) {
       registries,
       units: plan.units.map((unit) => ({
         ...unit,
-        files: filesOf(files, unit.alias ?? unit.name),
+        files: [...(unit.files ?? []), ...filesOf(files, unit.alias ?? unit.name)],
         env: {
           ...(plan.web?.unit === (unit.alias ?? unit.name) && service.kind !== 'compose' ? { PORT: String(plan.web.port) } : {}),
           // Les variables partagées, que le service peut remplacer.

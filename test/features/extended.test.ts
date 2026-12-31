@@ -353,6 +353,7 @@ describe('abonnement', { concurrency: 1 }, () => {
       await decide((await pending(refused)).id, { approve: false, reason: 'essai' })
     } finally {
       await stack.admin.expect('PATCH', `/api/admin/users/${stack.demoId}`, { planId: free.id })
+      await stack.overrideLimits({})
     }
   })
 })

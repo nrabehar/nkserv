@@ -67,7 +67,10 @@ export async function decideRequest(id: string, adminId: string, approve: boolea
       newPrice: plan.price,
       months: row!.months,
     })
-    await db.query('UPDATE users SET plan_id = $2, paid_until = $3 WHERE id = $1', [row!.user_id, row!.plan_id, end])
+    await db.query(
+      "UPDATE users SET limit_overrides = CASE WHEN plan_id = $2 THEN limit_overrides ELSE '{}' END, plan_id = $2, paid_until = $3 WHERE id = $1",
+      [row!.user_id, row!.plan_id, end],
+    )
     await db.query('UPDATE payment_requests SET paid_until = $2 WHERE id = $1', [id, end])
     return { ...row!, end }
   })

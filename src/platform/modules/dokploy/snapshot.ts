@@ -176,7 +176,8 @@ function sizeCompose(plan: Plan, units: Record<string, number>) {
   const file = parse(plan.body.compose)
   for (const [name, service] of Object.entries(file.services as Record<string, Any>))
     if (service.mem_limit === undefined && service.deploy?.resources?.limits?.memory === undefined)
-      service.mem_limit = `${roomy(units[name] ?? 0, 256)}m`
+      // Une tâche unique ne tourne plus : ce qu'elle occupe ne se mesure pas.
+      service.mem_limit = `${roomy(units[name] ?? 0, service.restart === 'no' ? 512 : 256)}m`
   plan.body.compose = stringify(file, { aliasDuplicateObjects: false, lineWidth: 0 })
 }
 

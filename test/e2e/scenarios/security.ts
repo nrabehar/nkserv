@@ -21,6 +21,28 @@ export function securityScenario(stack: Stack) {
     assert.equal((await attempt(`${name}@NKSERV.test`)).status, 429)
   })
 
+  test('les limites d’un compte suivent son offre, et l’administrateur les y ramène', async () => {
+    const { plans } = await stack.admin.expect('GET', '/api/admin')
+    const [first, second] = plans
+    const account = { email: `limites-${Date.now()}@example.com`, password: 'un-mot-de-passe-long', planId: first.id }
+    const { id } = await stack.admin.expect('POST', '/api/admin/users', account)
+    const path = `/api/admin/users/${id}`
+    const read = async () => (await stack.admin.expect('GET', '/api/admin')).users.find((user: any) => user.id === id)
+    try {
+      await stack.admin.expect('PATCH', path, { overrides: { memoryMb: first.limits.memoryMb + 1000 } })
+      assert.equal((await read()).limits.memoryMb, first.limits.memoryMb + 1000)
+      assert.deepEqual(await stack.admin.expect('POST', '/api/admin/limits/reset', { ids: [id] }), { reset: [id], kept: [] })
+      assert.deepEqual([(await read()).overrides, (await read()).limits], [{}, first.limits])
+
+      await stack.admin.expect('PATCH', path, { overrides: { services: 99 } })
+      await stack.admin.expect('PATCH', path, { planId: second.id })
+      assert.deepEqual([(await read()).overrides, (await read()).limits], [{}, second.limits], 'une autre offre, ses limites')
+      assert.equal((await stack.demo.request('POST', '/api/admin/limits/reset', {})).status, 403)
+    } finally {
+      await stack.admin.expect('DELETE', path)
+    }
+  })
+
   test('l’administrateur rend l’accès à un compte et ferme ses sessions', async () => {
     const path = `/api/admin/users/${stack.demoId}/access`
     const login = (password: string) => new ApiClient().request('POST', '/api/login', { email: DEMO, password })

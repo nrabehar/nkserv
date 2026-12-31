@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream'
+import { APP_CAPABILITIES } from '../../shared/capabilities.ts'
 import { type Unit } from '../../shared/types.ts'
 import { DockerError, dockerApi, dockerRequest, ignoreMissing, readText, withQuery } from '../docker/client.ts'
 import { tar } from '../docker/tar.ts'
@@ -11,6 +12,24 @@ import { appCaps } from './user-caps.ts'
 export const listContainers = (serviceId: string, all = true) =>
   dockerApi<any[]>('GET', withQuery('/containers/json', { all, filters: { label: [`nkserv.service=${serviceId}`] } }))
 
+const SECOND = 1e9
+const dropsAll = (unit: Unit) => !!unit.capDrop?.includes('ALL')
+
+/** Ce que le fichier Compose resserre. Rien ici ne donne plus que ce qu'a tout autre conteneur. */
+const tightened = (unit: Unit) => ({
+  // Docker refuse d'écrire des fichiers dans une racine en lecture seule : ceux de la configuration passent avant.
+  ReadonlyRootfs: !!unit.readOnly && !unit.files?.length,
+  ...(unit.tmpfs?.length
+    ? {
+        Tmpfs: Object.fromEntries(
+          // Compté dans la mémoire du conteneur, donc jamais plus grand qu'elle.
+          unit.tmpfs.map(({ path, options }) => [path, ['nosuid', 'nodev', `size=${unit.memoryMb}m`, ...options].join(',')]),
+        ),
+      }
+    : {}),
+  ...(unit.shmMb ? { ShmSize: Math.min(unit.shmMb, unit.memoryMb) * 1048576 } : {}),
+})
+
 export const containerConfig = (unit: Unit, image: string, network: string, parent: string, labels: Record<string, string>) => ({
   Image: image,
   Cmd: unit.command,
@@ -20,16 +39,32 @@ export const containerConfig = (unit: Unit, image: string, network: string, pare
   Env: Object.entries(unit.env).map(([name, value]) => `${name}=${value}`),
   Labels: labels,
   Hostname: unit.name,
+  ...(unit.healthcheck
+    ? {
+        Healthcheck: {
+          Test: unit.healthcheck.test,
+          Interval: unit.healthcheck.intervalSec * SECOND,
+          Timeout: unit.healthcheck.timeoutSec * SECOND,
+          Retries: unit.healthcheck.retries,
+          StartPeriod: unit.healthcheck.startSec * SECOND,
+        },
+      }
+    : {}),
   HostConfig: {
     CgroupParent: parent,
     Memory: unit.memoryMb * 1048576,
     MemorySwap: unit.memoryMb * 1048576,
     NanoCpus: Math.round(unit.cpu * 1e9),
-    PidsLimit: 256,
-    CapDrop: ['NET_RAW', 'MKNOD', 'AUDIT_WRITE', 'SETFCAP', 'SYS_CHROOT', 'SETPCAP'],
+    PidsLimit: Math.min(unit.pids ?? 256, 256),
+    CapDrop: dropsAll(unit)
+      ? ['ALL']
+      : ['NET_RAW', 'MKNOD', 'AUDIT_WRITE', 'SETFCAP', 'SYS_CHROOT', 'SETPCAP', ...(unit.capDrop ?? [])],
+    CapAdd: dropsAll(unit) ? (unit.capAdd ?? []).filter((entry) => APP_CAPABILITIES.includes(entry)) : [],
+    ...tightened(unit),
     SecurityOpt: ['no-new-privileges'],
     Privileged: false,
-    RestartPolicy: { Name: 'unless-stopped' },
+    // Relancée avec les autres, une migration peut trouver sa base encore fermée : elle réessaie quelques fois.
+    RestartPolicy: unit.once ? { Name: 'on-failure', MaximumRetryCount: 10 } : { Name: 'unless-stopped' },
     NetworkMode: network,
     Init: true,
     LogConfig: { Type: 'local', Config: { 'max-size': '10m', 'max-file': '3' } },

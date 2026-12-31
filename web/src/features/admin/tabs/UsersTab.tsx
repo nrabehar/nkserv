@@ -1,4 +1,4 @@
-import { UserPlus, Users } from 'lucide-react'
+import { RotateCcw, UserPlus, Users } from 'lucide-react'
 import { useState } from 'react'
 import type { AdminUser, Plan } from '@/api/types'
 import { byNumber, byText, choicesOf, ListView } from '@/components/common/ListView'
@@ -6,6 +6,7 @@ import { StatusBadge } from '@/components/common/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { formatDay, formatMb } from '@/lib/format'
 import { NewUserDialog } from '../NewUserDialog.tsx'
+import { resetLimits } from '../resetLimits.ts'
 import { UserSheet } from '../UserSheet.tsx'
 
 type Props = { users: AdminUser[]; plans: Plan[]; reload: () => Promise<void> }
@@ -15,6 +16,7 @@ const RIGHT = 'text-right font-mono text-xs'
 export function UsersTab({ users, plans, reload }: Props) {
   const [selectedId, setSelectedId] = useState<string>()
   const [creating, setCreating] = useState(false)
+  const adjusted = users.filter((user) => Object.keys(user.overrides).length > 0)
   return (
     <>
       <ListView
@@ -23,9 +25,16 @@ export function UsersTab({ users, plans, reload }: Props) {
         search={(user) => `${user.email} ${user.plan}`}
         empty={{ icon: Users, title: 'Aucun utilisateur' }}
         actions={
-          <Button onClick={() => setCreating(true)}>
-            <UserPlus /> Nouvel utilisateur
-          </Button>
+          <>
+            {adjusted.length > 0 && (
+              <Button variant="outline" onClick={() => void resetLimits(adjusted, reload)}>
+                <RotateCcw /> Remettre les limites des offres
+              </Button>
+            )}
+            <Button onClick={() => setCreating(true)}>
+              <UserPlus /> Nouvel utilisateur
+            </Button>
+          </>
         }
         filters={[
           { label: 'Offre', options: choicesOf(users, (user) => user.plan), match: (user, value) => user.plan === value },
