@@ -39,7 +39,7 @@ export function ComposeFile({ service, save, reload }: Props) {
       title="Fichier Compose"
       description="Chaque conteneur garde les limites indiquées dans le fichier."
       onSubmit={submit}
-      deployable={!service.deployments.length}
+      deployable
       ready={!followed || canPick(repository)}
       header={
         <>

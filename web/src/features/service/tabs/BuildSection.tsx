@@ -16,7 +16,7 @@ const DOCKERFILES = ['Dockerfile', 'docker/Dockerfile', 'Dockerfile.prod'].map((
 export function BuildSection({ service: { config }, save }: TabProps) {
   const [mode, setMode] = useState(config.mode ?? 'auto')
   return (
-    <SettingsForm onSubmit={(values) => save(toChanges(values))}>
+    <SettingsForm deployable onSubmit={(values, deploy) => save(toChanges(values), deploy)}>
       <input type="hidden" name="mode" value={mode} />
       <div role="group" aria-label="Type de construction" className="grid gap-2 @xl:grid-cols-3">
         {MODES.map(({ value, label, detail, icon: Icon }) => (

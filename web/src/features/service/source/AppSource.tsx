@@ -43,7 +43,7 @@ export function AppSource({ service, save }: Pick<TabProps, 'service' | 'save'>)
       }
       onCancel={service.configured ? () => setEditing(false) : undefined}
       ready={fromImage || canPick(repository)}
-      deployable={!service.deployments.length}
+      deployable
       onSubmit={async (values, deploy) => {
         if (!fromImage) requireRepository(values)
         const { volume: path, volumeSizeMb, ...rest } = values

@@ -6,7 +6,7 @@ import { Loading } from '@/components/common/Loading'
 import { TabBar } from '@/components/common/Tabs'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { useResource } from '@/hooks/useResource'
-import { href, navigate } from '@/hooks/useRoute'
+import { href } from '@/hooks/useRoute'
 import { notify } from '@/lib/feedback'
 import { allows, SETTINGS, TABS } from './sections.ts'
 import { DeploymentNotice } from './DeploymentNotice.tsx'
@@ -23,7 +23,7 @@ const TerminalTab = lazy(() => import('./tabs/TerminalTab.tsx').then((m) => ({ d
 export type TabProps = {
   service: ServiceDetail
   reload: () => Promise<void>
-  /** `deploy` : déploie aussitôt et ouvre le déploiement. */
+  /** `deploy` : déploie aussitôt. */
   save: (changes: object, deploy?: boolean) => Promise<void>
   /** Élément ouvert dans l'onglet, par exemple un déploiement. */
   item?: string
@@ -50,9 +50,9 @@ export function ServicePage({ id, tab = '', item }: { id: string; tab?: string; 
     // Première source : la plateforme donne aussi une adresse.
     await api.patch(`/services/${id}`, service.configured ? changes : { ...changes, address: true })
     if (deploy) {
-      const deployment = await api.post<{ id: string }>(`/services/${id}/deploy`, {})
+      // Le bandeau suit le déploiement : on reste où l'on est.
+      await api.post(`/services/${id}/deploy`, {})
       notify('Déploiement lancé')
-      navigate('service', id, 'deploiements', deployment.id)
       return reload()
     }
     notify('Enregistré. Déployez pour appliquer.')

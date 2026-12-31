@@ -24,7 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { href, navigate } from '@/hooks/useRoute'
+import { href } from '@/hooks/useRoute'
 import { runAction } from '@/lib/feedback'
 import { KIND_LABELS } from '@/lib/labels'
 import { LinkMenuItems } from './LinkTargets.tsx'
@@ -39,10 +39,6 @@ export function ServiceHeader({ service, reload }: Props) {
   const { dialog, ...actions } = useServiceActions(reload)
   const domain = mainDomain(service)
   const running = isRunning(service)
-  const deploy = async () => {
-    const deployment = await actions.deploy(service)
-    if (deployment) navigate('service', service.id, 'deploiements', deployment)
-  }
   return (
     <div className="flex flex-wrap items-center gap-3">
       <span className="border-border bg-muted text-muted-foreground flex size-9 flex-none items-center justify-center rounded-lg border">
@@ -133,7 +129,7 @@ export function ServiceHeader({ service, reload }: Props) {
           <Button
             size="sm"
             className="font-semibold @md:px-4"
-            onClick={deploy}
+            onClick={() => void actions.deploy(service)}
             disabled={!service.configured}
             title={service.configured ? undefined : "Enregistrez d'abord la source"}
           >

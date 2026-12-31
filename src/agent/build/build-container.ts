@@ -27,6 +27,8 @@ function takeCache(userId: string): string | undefined {
 export class BuildContainer {
   readonly name: string
   cache?: string
+  /** La fin de la dernière commande, pour savoir pourquoi elle a échoué. */
+  tail = ''
   readonly #signal: AbortSignal
   readonly #output: ReturnType<typeof createBuildLog>
 
@@ -95,10 +97,14 @@ export class BuildContainer {
 
   /** Exécute une commande dont la sortie va dans le journal du build. Renvoie le code de sortie. */
   async run(command: string[], env: string[] = []): Promise<number> {
+    this.tail = ''
     const { code } = await execInContainer(this.name, command, {
       env,
       signal: this.#signal,
-      onOut: (chunk) => this.#output.push(chunk),
+      onOut: (chunk) => {
+        this.tail = (this.tail + chunk).slice(-8192)
+        this.#output.push(chunk)
+      },
     })
     this.#output.end()
     this.#signal.throwIfAborted()

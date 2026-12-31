@@ -1,3 +1,4 @@
+import { Rocket } from 'lucide-react'
 import { useState } from 'react'
 import type { Project } from '@/api/types'
 import { EnvEditor } from '@/components/common/EnvEditor'
@@ -21,9 +22,9 @@ export function EnvironmentTab({ service, save }: TabProps) {
     ?.services.filter(
       (other) => other.kind === 'database' && other.id !== service.id && other.environmentId === service.environmentId,
     )
-  const submit = () =>
+  const submit = (deploy: boolean) =>
     runAction(async () => {
-      await save({ env: parseEnv(text) })
+      await save({ env: parseEnv(text) }, deploy)
       setSaved(text)
     })
   return (
@@ -35,9 +36,20 @@ export function EnvironmentTab({ service, save }: TabProps) {
               ? "Appliquées au prochain déploiement. Lues avec ARG dans un Dockerfile, elles restent dans l'historique de l'image."
               : 'Appliquées au prochain déploiement.'}
           </span>
-          <Button onClick={submit} disabled={!dirty || !!error}>
-            Enregistrer
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              variant={service.configured ? 'outline' : 'default'}
+              onClick={() => submit(false)}
+              disabled={!dirty || !!error}
+            >
+              Enregistrer
+            </Button>
+            {service.configured && (
+              <Button onClick={() => submit(true)} disabled={!dirty || !!error}>
+                <Rocket /> Enregistrer et déployer
+              </Button>
+            )}
+          </div>
         </>
       }
     >
