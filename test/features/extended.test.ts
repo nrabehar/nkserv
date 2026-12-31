@@ -759,7 +759,8 @@ describe('mises à jour', { concurrency: 1 }, () => {
     assert.deepEqual([state.latest, state.available, state.canApply], ['v99.1.0', true, true])
     assert.equal((await request('v99.2.0')).status, 400)
     assert.equal((await request('v99.1.0')).status, 200)
-    assert.equal(readFileSync(join(UPDATE_DIR, 'update-request'), 'utf8'), 'v99.1.0\n')
+    // Deuxième ligne : le jeton du dépôt, absent ici.
+    assert.equal(readFileSync(join(UPDATE_DIR, 'update-request'), 'utf8'), 'v99.1.0\n\n')
     assert.equal((await stack.admin.expect('GET', '/api/admin/update')).progress.state, 'demandée')
     assert.equal((await request('v99.1.0')).status, 400)
   })
@@ -926,7 +927,8 @@ describe('environnements', { concurrency: 1 }, () => {
     await stack.remove(production.id)
     const moved = await stack.demo.expect('POST', `/api/services/${copy.id}/move`, { environmentId: stack.projectId })
     await stack.waitForLive(copy.id, moved.deployment)
-    assert.equal(networks(copy.id), `nk-p-${stack.projectId}`)
+    // L'ancienne version reste quelques secondes, le temps que le proxy bascule.
+    await waitFor('réseau de production', async () => networks(copy.id) === `nk-p-${stack.projectId}`)
     await stack.demo.expect('DELETE', `/api/environments/${staging.id}`)
     await stack.remove(copy.id)
     await stack.demo.expect('PUT', `${base}/env`, { env: {} })
