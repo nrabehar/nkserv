@@ -114,6 +114,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'sauvegarde.creer': 'Sauvegarde créée',
   'sauvegarde.restaurer': 'Sauvegarde restaurée',
   'service.lire-depot': 'Fichier Compose lu dans le dépôt',
+  'service.redirections': 'Redirections du site',
   'service.fichiers': 'Fichiers de configuration',
   'service.creer': 'Service créé',
   'service.deployer': 'Déploiement demandé',

@@ -135,6 +135,7 @@ export async function servicesRoutes(app: FastifyInstance) {
       access: service.access,
       maintenance: service.maintenance,
       maintenancePage: { title: service.maintenance_title ?? '', message: service.maintenance_message ?? '' },
+      redirects: service.redirects,
       mainDomain: service.main_domain,
       protection:
         secrets && service.auth_enc

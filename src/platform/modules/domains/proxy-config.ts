@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { config } from '../../core/config.ts'
 import { type Row } from '../../core/database.ts'
+import { type Redirect, redirectMiddleware } from './redirects.ts'
 import { replicaName } from '../deployments/replicate.ts'
 
 export const SITE_USER = 'acces'
@@ -82,7 +83,10 @@ export function buildProxyConfig(rows: Row[], platformUrl?: string) {
       }
       router(target, middleware(`m-${row.id}`, { redirectRegex: redirect }))
     } else {
-      const rewrites = [...(guard ?? [])]
+      const redirects = ((row.redirects ?? []) as Redirect[]).flatMap((redirect, index) =>
+        middleware(`rd-${row.service_id}-${index}`, redirectMiddleware(redirect)),
+      )
+      const rewrites = [...redirects, ...(guard ?? [])]
       if (row.strip_path && path !== '/') rewrites.push(...middleware(`p-${row.id}`, { stripPrefix: { prefixes: [path] } }))
       if (row.internal_path && row.internal_path !== '/')
         rewrites.push(...middleware(`i-${row.id}`, { addPrefix: { prefix: row.internal_path } }))

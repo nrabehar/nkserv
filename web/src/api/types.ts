@@ -133,6 +133,7 @@ export type ServiceDetail = ServiceSummary & {
     cpuUsed: number
   } | null
   /** `null` : site ouvert à tous ; absent pour un lecteur. */
+  redirects: { from: string; to: string; permanent: boolean }[]
   protection?: { user: string; password: string } | null
   env: Record<string, string>
   compose?: string

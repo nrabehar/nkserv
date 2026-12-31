@@ -17,7 +17,7 @@ import type { TabProps } from '../ServicePage.tsx'
 import { SettingList } from '@/components/common/SettingRow'
 import { AddDomainButton } from './AddDomainButton.tsx'
 import { DomainForm } from './DomainDialog.tsx'
-import { Maintenance, Protection } from './VisitorOptions.tsx'
+import { Maintenance, Protection, Redirects } from './VisitorOptions.tsx'
 
 export function DomainsTab({ service, reload }: TabProps) {
   return (
@@ -62,6 +62,7 @@ export function DomainsTab({ service, reload }: TabProps) {
           <h2 className="pt-2 text-sm font-medium">Accès des visiteurs</h2>
           <SettingList>
             <Maintenance service={service} reload={reload} />
+            <Redirects service={service} reload={reload} />
             {service.protection !== undefined && <Protection service={service} reload={reload} />}
           </SettingList>
         </>

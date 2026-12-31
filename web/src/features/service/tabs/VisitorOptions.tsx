@@ -68,6 +68,57 @@ export function Maintenance({ service, reload }: Props) {
   )
 }
 
+/** Une redirection par ligne : « /ancien /nouveau », suivi de 302 si elle est provisoire. */
+const readRedirects = (text: string) =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [from, to, code] = line.split(/\s+/)
+      return { from, to, permanent: code !== '302' }
+    })
+
+/** Anciennes adresses d'un site refait. Effet immédiat, sans redéploiement. */
+export function Redirects({ service, reload }: Props) {
+  const { redirects } = service
+  const text = redirects.map(({ from, to, permanent }) => `${from} ${to}${permanent ? '' : ' 302'}`).join('\n')
+  return (
+    <Row
+      title="Redirections"
+      summary={
+        redirects.length
+          ? `${redirects.length} chemin${redirects.length > 1 ? 's' : ''} redirigé${redirects.length > 1 ? 's' : ''}`
+          : 'Pour envoyer une ancienne page vers la nouvelle'
+      }
+    >
+      {service.access !== 'viewer' && (
+        <DialogButton label="Configurer" title="Redirections">
+          {(close) => (
+            <Form
+              onSubmit={async (values) => {
+                await api.put(`/services/${service.id}/redirects`, { redirects: readRedirects(values.redirects ?? '') })
+                close()
+                notify('Redirections enregistrées')
+                await reload()
+              }}
+            >
+              <TextArea
+                label="Une par ligne : ancien chemin, puis destination"
+                name="redirects"
+                defaultValue={text}
+                placeholder={'/contact.html /contact\n/blog/* https://blog.exemple.org/*\n/promo /offres 302'}
+                hint="« /* » prend tout ce qui suit. Ajoutez 302 pour une redirection provisoire."
+              />
+              <SubmitButton className="justify-self-end">Enregistrer</SubmitButton>
+            </Form>
+          )}
+        </DialogButton>
+      )}
+    </Row>
+  )
+}
+
 /** Le navigateur demande l'identifiant et le mot de passe avant d'afficher le site. */
 export function Protection({ service, reload }: Props) {
   const { protection } = service

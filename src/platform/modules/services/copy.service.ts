@@ -23,9 +23,9 @@ export async function copyService(
   })
   const created = await queryOne(
     `INSERT INTO services(project_id, environment_id, user_id, name, kind, config, env_enc, git_token_enc, hook_secret_enc,
-       cpu, memory_mb, replicas, auth_enc, auth_user, maintenance_title, maintenance_message, release_command, backup_every_hours, backup_keep, auto_deploy, desired, git_connection_id, files_enc, repository_files_enc)
+       cpu, memory_mb, replicas, auth_enc, auth_user, maintenance_title, maintenance_message, release_command, backup_every_hours, backup_keep, auto_deploy, desired, git_connection_id, files_enc, repository_files_enc, redirects)
      SELECT $2, $5, user_id, $3, kind, config, env_enc, git_token_enc, $4, cpu, memory_mb,
-       replicas, auth_enc, auth_user, maintenance_title, maintenance_message, release_command, backup_every_hours, backup_keep, false, 'stopped', git_connection_id, files_enc, repository_files_enc
+       replicas, auth_enc, auth_user, maintenance_title, maintenance_message, release_command, backup_every_hours, backup_keep, false, 'stopped', git_connection_id, files_enc, repository_files_enc, redirects
      FROM services WHERE id = $1 ON CONFLICT DO NOTHING RETURNING id`,
     [source.id, target.projectId, name, encrypt(randomToken()), target.id],
     db,

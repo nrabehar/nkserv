@@ -39,7 +39,7 @@ export async function proxyRoutes(app: FastifyInstance) {
         ])
     if (!server) throw new HttpError(404, 'Introuvable')
     const rows = await queryMany(
-      `SELECT s.auth_enc, s.auth_user, s.maintenance, s.asleep, (SELECT m.hostname FROM domains m WHERE m.id = s.main_domain AND m.verified) AS main, dm.id, dm.hostname, dm.unit, dm.port, dm.path, dm.internal_path, dm.strip_path, dm.https, s.name AS service_name, dm.cert_pem, dm.key_enc, s.id AS service_id, d.id AS deployment, d.snapshot->'web' AS web FROM domains dm JOIN services s ON s.id = dm.service_id JOIN users u ON u.id = s.user_id JOIN deployments d ON d.id = s.current_deployment
+      `SELECT s.redirects, s.auth_enc, s.auth_user, s.maintenance, s.asleep, (SELECT m.hostname FROM domains m WHERE m.id = s.main_domain AND m.verified) AS main, dm.id, dm.hostname, dm.unit, dm.port, dm.path, dm.internal_path, dm.strip_path, dm.https, s.name AS service_name, dm.cert_pem, dm.key_enc, s.id AS service_id, d.id AS deployment, d.snapshot->'web' AS web FROM domains dm JOIN services s ON s.id = dm.service_id JOIN users u ON u.id = s.user_id JOIN deployments d ON d.id = s.current_deployment
       WHERE d.server_id = $1 AND dm.verified AND dm.enabled AND s.desired = 'running' AND u.status = 'active' AND (dm.port IS NOT NULL OR d.snapshot->'web' <> 'null'::jsonb)`,
       [server.id],
     )
