@@ -135,3 +135,16 @@ ne protègent pas d'une panne de disque.
 
 Les sauvegardes des utilisateurs restent aussi sur le même serveur que leurs données, sauf s'ils règlent un stockage
 externe dans leur page Intégrations.
+
+## Désinstaller
+
+```sh
+sudo /opt/nkserv/deploy/uninstall.sh                      # garde les données
+sudo /opt/nkserv/deploy/uninstall.sh --supprimer-donnees  # efface tout
+```
+
+La première forme retire les services, les conteneurs, les réseaux, le pare-feu et le programme. Relancer `install.sh`
+remet tout en service. La seconde efface aussi les bases, les fichiers des utilisateurs et les réglages, après avoir
+demandé le nom du serveur. Elle sauvegarde avant la base de nkserv dans `/var/backups/nkserv`, qui reste, mais **pas les
+données des utilisateurs** : les récupérer d'abord. Docker, Node.js et les autres conteneurs ne sont pas touchés. Sur
+plusieurs serveurs, lancer le script sur chacun.
