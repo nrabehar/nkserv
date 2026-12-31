@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { useResource } from '@/hooks/useResource'
 import { ADMIN_SECTIONS } from './sections.ts'
 import { AddressTab } from './tabs/AddressTab.tsx'
+import { DokployTab } from './tabs/DokployTab.tsx'
 import { PaymentsTab } from './tabs/PaymentsTab.tsx'
 import { PlansTab } from './tabs/PlansTab.tsx'
 import { ServersTab } from './tabs/ServersTab.tsx'
@@ -24,6 +25,7 @@ export function AdminPage({ tab = '' }: { tab?: string }) {
       {tab === 'domaine' && <AddressTab />}
       {tab === 'paiements' && <PaymentsTab />}
       {tab === 'mises-a-jour' && <UpdatesTab />}
+      {tab === 'dokploy' && <DokployTab />}
       {tab === 'journal' && <AuditList entries={data.audit} />}
     </>
   )

@@ -11,11 +11,11 @@ import { appCaps } from './runtime/user-caps.ts'
 import { loadProxySettings } from './runtime/proxy-settings.ts'
 
 const info = await initCgroups()
+loadProxySettings()
 // En premier : après un redémarrage du serveur, Docker a déjà relancé les applications.
 await applyEgressRules()
 await appCaps.restore()
 await cleanupBuilds()
-loadProxySettings()
 await ensureProxy(agentConfig.proxy)
 await createBuildNetwork()
 // Sans attendre : la première construction n'aura pas à la télécharger.

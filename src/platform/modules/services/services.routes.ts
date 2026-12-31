@@ -81,7 +81,7 @@ export async function servicesRoutes(app: FastifyInstance) {
     let hookInstalled = await installWebhook(connection, input.config.url, service.id, hookSecret)
     const deployment = body.deploy === false ? null : (await deployService(service, 'création')).id
     // L'application GitHub reçoit les push sans webhook à poser, si elle est joignable.
-    if (appConnection) hookInstalled = !!(await githubApp())?.webhooks
+    if (appConnection) hookInstalled = await pushAnnounced(appConnection)
     return { id: service.id, deployment, hookInstalled }
   })
 
@@ -110,6 +110,13 @@ export async function servicesRoutes(app: FastifyInstance) {
         console.error('webhook :', error.message)
         return false
       })
+  }
+
+  /** Une application reprise de Dokploy a son propre webhook. */
+  async function pushAnnounced(connectionId: string | null) {
+    if (!connectionId) return false
+    const connection = await queryOne('SELECT app_enc FROM git_connections WHERE id = $1', [connectionId])
+    return !!connection?.app_enc || !!(await githubApp())?.webhooks
   }
 
   const sizeAdvice = (service: Row, units: { oomKilled: boolean }[]) =>
@@ -151,7 +158,7 @@ export async function servicesRoutes(app: FastifyInstance) {
       hasGitToken: service.access === 'owner' && !!service.git_token_enc,
       connectionId: service.access === 'owner' ? service.git_connection_id : null,
       // L'application GitHub annonce les push elle-même.
-      pushAnnounced: !!service.git_connection_id && !!(await githubApp())?.webhooks,
+      pushAnnounced: await pushAnnounced(service.git_connection_id),
       hook:
         service.access === 'owner' && service.config.url
           ? { url: `${config.publicUrl}/hooks/${service.id}`, secret: decrypt(service.hook_secret_enc) }

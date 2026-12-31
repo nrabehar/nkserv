@@ -5,7 +5,8 @@ d'abord sur une machine de test.
 
 ## Installer
 
-Sur un serveur Linux neuf (Ubuntu, Debian, Fedora, RHEL), ports 80, 443 et 3000 libres :
+Sur un serveur Linux neuf (Ubuntu, Debian, Fedora, RHEL), ports 80, 443 et 3000 libres (Dokploy les occupe ? nkserv
+s'installe à côté, voir [Venir de Dokploy](dokploy.md)) :
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nrabehar/nkserv/main/deploy/get.sh | sudo bash

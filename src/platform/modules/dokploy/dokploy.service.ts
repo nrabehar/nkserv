@@ -1,0 +1,884 @@
+// Reprise complète d'un Dokploy voisin, menée depuis l'administration : préparer, basculer, revenir, puis supprimer.
+// Chaque étape est enregistrée : une coupure se reprend où elle s'est arrêtée, et Dokploy reste intact jusqu'à son retrait.
+import type { FastifyInstance } from 'fastify'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { rewrite, rewriteEnv, type Target } from '../../../../cli/dokploy/convert.ts'
+import { addExtras, type Writer } from '../../../../cli/dokploy/migrate.ts'
+import { config } from '../../core/config.ts'
+import { decrypt, encrypt, randomToken, sha256 } from '../../core/crypto.ts'
+import { queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
+import { HttpError } from '../../core/errors.ts'
+import { badRequest } from '../../core/validation.ts'
+import { createPasswordLink } from '../auth/recovery.service.ts'
+import { hashPassword } from '../auth/password.ts'
+import { parseCertificate } from '../domains/certificate.ts'
+import { insertProject } from '../environments/environments.service.ts'
+import { installationLogin, moveWebhook, type OwnApp, readOwnApp } from '../git/github-app.service.ts'
+import { reachableFromInternet } from '../git/github-manifest.ts'
+import { getUser, mergeLimits } from '../quotas/quotas.service.ts'
+import { callAgent, isServerOnline } from '../servers/agent-hub.ts'
+import { LOCAL_SERVER } from '../servers/apps-domain.ts'
+import { configureProxy, setProxy } from '../settings/address.service.ts'
+import {
+  type AccountPlan,
+  type ProjectPlan,
+  readAccounts,
+  readProjects,
+  type Runtime,
+  type ServicePlan,
+  type Tables,
+} from './snapshot.ts'
+
+const KEY = 'dokploy'
+type Phase = 'neuf' | 'préparé' | 'basculé' | 'supprimé'
+type Status = 'attente' | 'en cours' | 'repris' | 'échec' | 'non repris'
+type Item = {
+  id: string
+  host: string
+  name: string
+  kind: string
+  project: string
+  status: Status
+  serviceId?: string
+  running: boolean
+  notes: string[]
+  error?: string
+  /** Volumes de Dokploy dont la copie finale est vérifiée. */
+  copied: string[]
+}
+type State = {
+  phase: Phase
+  /** Gardés : une reprise relancée ne change pas les propriétaires choisis. */
+  choices: Choices
+  /** Compte Dokploy → compte nkserv. */
+  accounts: Record<string, string>
+  projects: Record<string, string>
+  items: Record<string, Item>
+  webhooks: Record<string, string>
+  invitations: { email: string; link: string }[]
+  switchedAt?: string
+  archive?: string
+  left?: string[]
+}
+export type Choices = {
+  planId?: string
+  /** Projet Dokploy → compte Dokploy qui en devient propriétaire. */
+  owners?: Record<string, string>
+  /** Comptes Dokploy qui deviennent administrateurs. */
+  admins?: string[]
+}
+
+let state: State = fresh()
+let job: { name: string; step: string; error?: string; running: boolean } | null = null
+const journal: { at: string; line: string }[] = []
+
+function fresh(): State {
+  return { phase: 'neuf', choices: {}, accounts: {}, projects: {}, items: {}, webhooks: {}, invitations: [] }
+}
+
+const say = (line: string) => {
+  if (job) job.step = line
+  journal.push({ at: new Date().toISOString(), line })
+  if (journal.length > 400) journal.shift()
+}
+
+export async function loadDokploy() {
+  const row = await queryOne('SELECT value_enc FROM platform_settings WHERE key = $1', [KEY])
+  if (row) state = { ...fresh(), ...JSON.parse(decrypt(row.value_enc)) }
+  // Une reprise coupée par un redémarrage n'est pas finie : elle repartira de cet élément.
+  for (const item of Object.values(state.items))
+    if (item.status === 'en cours') Object.assign(item, { status: 'échec', error: 'interrompu : relancer la reprise' })
+}
+
+const save = () =>
+  queryMany('INSERT INTO platform_settings(key, value_enc) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value_enc = $2', [
+    KEY,
+    encrypt(JSON.stringify(state)),
+  ])
+
+async function server(): Promise<string> {
+  const row = await queryOne('SELECT id FROM servers WHERE name = $1', [LOCAL_SERVER])
+  if (!row || !isServerOnline(row.id)) throw new HttpError(503, 'L’agent de ce serveur est déconnecté')
+  return row.id
+}
+const agent = async <T = any>(method: string, params: unknown = {}, event?: (data: any) => void) =>
+  callAgent<T>(await server(), method, params, event).done
+
+async function readSource() {
+  const tables: Tables = {}
+  const { runtime } = await agent<{ runtime: Runtime }>('dokployRead', {}, ({ table, rows }) =>
+    (tables[table] ??= []).push(...rows),
+  )
+  // Une table vide n'envoie rien.
+  const complete = new Proxy(tables, { get: (target, key: string) => target[key] ?? [] })
+  return { tables: complete, runtime, accounts: readAccounts(complete), projects: readProjects(complete, runtime) }
+}
+type Source = Awaited<ReturnType<typeof readSource>>
+const servicesOf = (project: ProjectPlan) => project.environments.flatMap((environment) => environment.services)
+
+// --- Ce que montre l'écran
+
+/** Lecture seule : rien n'est créé, ni dans Dokploy ni ici. */
+export async function overview() {
+  const source = await agent<{ present: boolean; readable: boolean; stopped: boolean }>('dokployState')
+  return {
+    ...source,
+    phase: state.phase,
+    job,
+    items: Object.values(state.items),
+    invitations: state.invitations,
+    archive: state.archive,
+    left: state.left ?? [],
+    journal: journal.slice(-60),
+    interfaceUrl: config.publicUrl,
+  }
+}
+
+export async function analyse() {
+  const { accounts, projects, tables } = await readSource()
+  const emails = accounts.map((account) => account.email)
+  const existing = new Set((await queryMany('SELECT email FROM users WHERE email = ANY($1)', [emails])).map((user) => user.email))
+  return {
+    accounts: accounts.map(({ hash, ...account }) => ({ ...account, password: !!hash, exists: existing.has(account.email) })),
+    projects: projects.map((project) => ({
+      id: project.id,
+      title: project.title,
+      owner: project.owner,
+      members: project.members,
+      services: servicesOf(project).map(({ id, name, kind, running, blocked, notes, database }) => ({
+        id,
+        name,
+        kind: database?.engine ?? kind,
+        running,
+        blocked,
+        notes: [...new Set(notes)],
+      })),
+    })),
+    github: tables.github!.filter((entry) => entry.githubInstallationId).map((entry) => entry.githubAppName ?? 'GitHub'),
+  }
+}
+
+// --- Une seule tâche à la fois
+
+function launch(name: string, work: () => Promise<void>) {
+  if (job?.running) throw new HttpError(409, `« ${job.name} » est en cours`)
+  const current = (job = { name, step: 'Lecture de Dokploy', running: true } as NonNullable<typeof job>)
+  void work()
+    .catch((error) => {
+      current.error = (error as Error).message
+      say(`Arrêté : ${current.error}`)
+    })
+    .finally(async () => {
+      current.running = false
+      await save().catch((error) => console.error('dokploy :', error.message))
+    })
+}
+
+// --- Parler à l'API au nom d'un compte : mêmes contrôles que pour une création à la main
+
+async function withWriter<T>(app: FastifyInstance, userId: string, work: (nkserv: Writer) => Promise<T>): Promise<T> {
+  const token = `nks_${randomToken()}`
+  const { id } = (await queryOne(
+    "INSERT INTO api_tokens(user_id, name, token_hash, scope, expires_at) VALUES ($1,'Reprise Dokploy',$2,'write', now() + interval '1 day') RETURNING id",
+    [userId, sha256(token)],
+  ))!
+  const send: Writer['send'] = async (method, path, body) => {
+    const response = await app.inject({
+      method: method as 'GET',
+      url: `/api${path}`,
+      headers: { authorization: `Bearer ${token}`, host: new URL(config.publicUrl).host },
+      ...(body === undefined ? {} : { payload: body as object }),
+    })
+    const answer = response.json()
+    if (response.statusCode >= 300) throw new Error(answer.error ?? `réponse ${response.statusCode}`)
+    return answer
+  }
+  try {
+    return await work({ send })
+  } finally {
+    await queryMany('DELETE FROM api_tokens WHERE id = $1', [id])
+  }
+}
+
+// --- Comptes et accès
+
+async function createAccounts(source: Source, choices: Choices) {
+  const plan =
+    (choices.planId
+      ? await queryOne('SELECT id FROM plans WHERE id = $1', [choices.planId])
+      : await queryOne('SELECT id FROM plans ORDER BY price, name LIMIT 1')) ?? badRequest('Offre inconnue')
+  for (const account of source.accounts) {
+    if (state.accounts[account.id]) continue
+    const known = await queryOne('SELECT id FROM users WHERE email = $1', [account.email])
+    if (known) {
+      state.accounts[account.id] = known.id
+      continue
+    }
+    const created = (await queryOne('INSERT INTO users(email, password_hash, plan_id, role) VALUES ($1,$2,$3,$4) RETURNING id', [
+      account.email,
+      // Le mot de passe de Dokploy continue de marcher.
+      account.hash ?? (await hashPassword(randomToken())),
+      plan!.id,
+      choices.admins?.includes(account.id) ? 'admin' : 'user',
+    ]))!
+    state.accounts[account.id] = created.id
+    if (!account.hash) state.invitations.push({ email: account.email, link: await createPasswordLink(created.id, 24 * 7) })
+    say(`Compte ${account.email} créé`)
+  }
+  await save()
+}
+
+/** Ce qui tournait dans Dokploy doit tenir ici : les limites sont relevées au besoin, jamais abaissées. */
+async function raiseLimits(userId: string, projects: ProjectPlan[]) {
+  const services = projects.flatMap(servicesOf).filter((service) => !service.blocked)
+  if (!services.length) return
+  const user = await getUser(userId)
+  const limits = mergeLimits(user)
+  const sum = (value: (service: ServicePlan) => number) => services.reduce((total, service) => total + value(service), 0)
+  const memory = (service: ServicePlan) =>
+    service.body.memoryMb ??
+    [...String(service.body.compose ?? '').matchAll(/mem_limit: "?(\d+)m/g)].reduce(
+      (total, match) => total + Number(match[1]),
+      512,
+    )
+  const disk = (service: ServicePlan) =>
+    (service.body.volumes ?? []).reduce((total: number, volume: any) => total + volume.sizeMb, 0) +
+    (service.body.volumeSizeMb ?? 0) * Math.max(1, service.data.length)
+  const own = (await queryOne(
+    'SELECT count(*)::int AS services, coalesce(sum(memory_mb), 0)::int AS memory FROM services WHERE user_id = $1',
+    [userId],
+  ))!
+  const wanted = {
+    services: own.services + services.length + 5,
+    domains: limits.domains + sum((service) => service.domains.length),
+    memoryMb: own.memory + Math.ceil(sum(memory) * 1.25),
+    cpu: Math.max(...services.map((service) => service.body.cpu ?? 1)),
+    // Les données, autant pour leurs sauvegardes, et une image par application.
+    diskMb: sum(disk) * 2 + services.length * 4096,
+    imageMb: 8192,
+    queuedDeployments: 10,
+  }
+  const overrides = { ...user.limit_overrides }
+  for (const [name, value] of Object.entries(wanted) as [keyof typeof wanted, number][])
+    if (value > limits[name]) overrides[name] = value
+  await queryMany('UPDATE users SET limit_overrides = $2 WHERE id = $1', [userId, JSON.stringify(overrides)])
+}
+
+/** L'application GitHub de Dokploy, avec ses clés : dépôts privés et déploiement automatique, sans rien reconnecter. */
+async function githubConnection(source: Source, userId: string, githubId: string, fallbackLogin: string) {
+  const row = source.tables.github!.find((entry) => entry.githubId === githubId)
+  if (!row?.githubInstallationId || !row.githubPrivateKey) return undefined
+  const own: OwnApp = {
+    // GitHub accepte aussi le numéro de l'application comme émetteur.
+    clientId: String(row.githubClientId ?? row.githubAppId),
+    clientSecret: row.githubClientSecret ?? '',
+    privateKey: row.githubPrivateKey,
+    webhookSecret: row.githubWebhookSecret ?? null,
+  }
+  const login = await installationLogin(own, row.githubInstallationId).catch(() => fallbackLogin)
+  const connection = await queryOne(
+    `INSERT INTO git_connections(user_id, provider, base_url, login, installation_id, app_enc) VALUES ($1,'github',$2,$3,$4,$5)
+     ON CONFLICT (user_id, provider, base_url, login) DO UPDATE SET login = EXCLUDED.login RETURNING id`,
+    [userId, config.github.url, login, row.githubInstallationId, encrypt(JSON.stringify(own))],
+  )
+  return connection!.id as string
+}
+
+async function addAccountSettings(source: Source, project: ProjectPlan, userId: string) {
+  const user = (await queryOne('SELECT backup_target_enc, alert_webhook_enc FROM users WHERE id = $1', [userId]))!
+  const wanted = servicesOf(project).find((service) => service.backup?.destinationId)?.backup!.destinationId
+  const target = source.tables.destination!.find((entry) => entry.destinationId === wanted)
+  if (target && !user.backup_target_enc) {
+    const endpoint = /^https?:/.test(target.endpoint) ? target.endpoint : `https://${target.endpoint}`
+    const value = {
+      endpoint: endpoint.replace(/\/+$/, ''),
+      bucket: target.bucket,
+      region: target.region || 'auto',
+      accessKey: target.accessKey,
+      secretKey: target.secretAccessKey,
+    }
+    await queryMany('UPDATE users SET backup_target_enc = $2 WHERE id = $1', [userId, encrypt(JSON.stringify(value))])
+  }
+  if (user.alert_webhook_enc) return
+  const inside = source.tables.notification!.filter((entry) => entry.organizationId === project.organizationId)
+  const hooks = [...source.tables.discord!, ...source.tables.slack!]
+  const hook = hooks.find((entry) =>
+    inside.some((n) => (entry.discordId && n.discordId === entry.discordId) || (entry.slackId && n.slackId === entry.slackId)),
+  )
+  if (hook?.webhookUrl)
+    await queryMany('UPDATE users SET alert_webhook_enc = $2 WHERE id = $1', [userId, encrypt(hook.webhookUrl)])
+}
+
+// --- Préparer
+
+export function prepare(app: FastifyInstance, wanted: Choices) {
+  if (state.phase === 'basculé' || state.phase === 'supprimé') badRequest('La bascule est déjà faite')
+  launch('Reprise', async () => {
+    const choices = (state.choices = {
+      planId: wanted.planId ?? state.choices.planId,
+      owners: { ...state.choices.owners, ...wanted.owners },
+      admins: wanted.admins?.length ? wanted.admins : state.choices.admins,
+    })
+    const source = await readSource()
+    await createAccounts(source, choices)
+    for (const project of source.projects) {
+      const chosen = choices.owners?.[project.id] ?? project.owner
+      if (!source.accounts.some((account) => account.id === chosen))
+        throw new Error(`« ${project.title} » n’a pas de propriétaire`)
+      project.members = [...new Set([project.owner, ...project.members])].filter((id) => id !== chosen)
+      project.owner = chosen
+      for (const service of servicesOf(project)) await track(project, service)
+    }
+    await save()
+    for (const plan of source.projects.flatMap(servicesOf)) if (!plan.blocked) await sizeVolumes(plan)
+    const owners = new Set(source.projects.map((project) => project.owner))
+    for (const owner of owners)
+      await raiseLimits(
+        state.accounts[owner]!,
+        source.projects.filter((project) => project.owner === owner),
+      )
+    for (const project of source.projects) await prepareProject(app, source, project)
+    // Suspendu dans Dokploy, donc ici aussi. Le propriétaire d'un projet garde son compte : ses sites s'arrêteraient.
+    for (const account of source.accounts.filter((entry) => entry.banned && !owners.has(entry.id)))
+      await queryMany(
+        "UPDATE users SET status = 'suspended', suspend_reason = 'Suspendu dans Dokploy' WHERE id = $1 AND role <> 'admin'",
+        [state.accounts[account.id]],
+      )
+    state.phase = 'préparé'
+    const failed = Object.values(state.items).filter((item) => item.status !== 'repris').length
+    say(failed ? `Terminé, ${failed} service(s) à revoir` : 'Tout est repris et vérifié. Dokploy tourne toujours.')
+  })
+}
+
+async function track(project: ProjectPlan, service: ServicePlan) {
+  const old = state.items[service.id]
+  // Un service supprimé ici depuis est à reprendre.
+  const alive = old?.serviceId && (await queryOne('SELECT 1 FROM services WHERE id = $1', [old.serviceId]))
+  // Ce qui a été noté à la création reste vrai.
+  if (alive) service.notes.push(...old.notes)
+  state.items[service.id] = {
+    id: service.id,
+    host: service.host,
+    name: service.name,
+    kind: service.database?.engine ?? service.kind,
+    project: project.title,
+    running: service.running,
+    notes: [...new Set(service.notes)],
+    copied: [],
+    status: service.blocked ? 'non repris' : alive && old.status === 'repris' ? 'repris' : 'attente',
+    error: service.blocked,
+    serviceId: alive ? old!.serviceId : undefined,
+  }
+}
+
+async function prepareProject(app: FastifyInstance, source: Source, project: ProjectPlan) {
+  const userId = state.accounts[project.owner]!
+  const id = await ensureProject(userId, project)
+  for (const member of project.members)
+    if (state.accounts[member] && state.accounts[member] !== userId)
+      await queryMany(
+        "INSERT INTO project_members(project_id, user_id, role) VALUES ($1,$2,'developer') ON CONFLICT DO NOTHING",
+        [id, state.accounts[member]],
+      )
+  await addAccountSettings(source, project, userId)
+  await withWriter(app, userId, async (nkserv) => {
+    const { environments } = ((await nkserv.send('GET', '/projects')) as any[]).find((entry) => entry.id === id)
+    for (const environment of project.environments) {
+      const environmentId: string = environment.isDefault
+        ? id
+        : (environments.find((entry: any) => entry.name === environment.name)?.id ??
+          (await nkserv.send('POST', `/projects/${id}/environments`, { name: environment.name })).id)
+      const targets: Target[] = environment.services.map(({ host, name }) => ({ host, name }))
+      // Les bases d'abord : leurs nouveaux identifiants entrent dans les variables des applications.
+      const ordered = environment.services.toSorted((a, b) => Number(!isBase(a)) - Number(!isBase(b)))
+      const started: string[] = []
+      for (const plan of ordered) {
+        const item = state.items[plan.id]!
+        if (item.status === 'non repris') continue
+        const done = item.status === 'repris'
+        if (!done) Object.assign(item, { status: 'en cours', error: undefined })
+        say(`${project.title} : ${plan.name}`)
+        try {
+          await prepareService(nkserv, source, { plan, item, projectId: id, environmentId, userId, targets, done })
+          if (plan.database) started.push(item.serviceId!)
+          item.status = 'repris'
+        } catch (error) {
+          Object.assign(item, { status: 'échec', error: (error as Error).message })
+          say(`${plan.name} : ${item.error}`)
+        }
+        item.notes = [...new Set(plan.notes)]
+        await save()
+      }
+      // Rien ne tourne en double avec Dokploy : ni tâche, ni envoi, ni mémoire occupée pour rien.
+      for (const serviceId of started) await nkserv.send('POST', `/services/${serviceId}/stop`, {}).catch(() => {})
+    }
+  })
+}
+
+const isBase = (plan: ServicePlan) => !!plan.database || !!plan.cold
+
+async function ensureProject(userId: string, project: ProjectPlan): Promise<string> {
+  const known = state.projects[project.id]
+  if (known && (await queryOne('SELECT 1 FROM projects WHERE id = $1', [known]))) return known
+  const serverId = await server()
+  // Un projet du même nom appartient peut-être déjà à ce compte : le sien n'est jamais mélangé avec celui de Dokploy.
+  for (let n = 1; n < 50; n++) {
+    const name = n === 1 ? project.name : `${project.name.slice(0, 29)}-${n}`
+    const created = await transaction((db) => insertProject(db, userId, serverId, name))
+    if (!created) continue
+    state.projects[project.id] = created.id
+    await save()
+    return created.id
+  }
+  throw new Error(`aucun nom libre pour le projet « ${project.title} »`)
+}
+
+const ENGINES = ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis']
+type Context = {
+  plan: ServicePlan
+  item: Item
+  projectId: string
+  environmentId: string
+  userId: string
+  targets: Target[]
+  done: boolean
+}
+
+async function prepareService(nkserv: Writer, source: Source, context: Context) {
+  const { plan, item, environmentId, targets, done } = context
+  const isDatabase = (host: string) =>
+    Object.values(state.items).some((entry) => entry.host === host && ENGINES.includes(entry.kind))
+  const targetReady = (host: string) => targets.some((entry) => entry.host === host && entry.connection)
+  if (!item.serviceId && !plan.database) {
+    // Les accès d'une base ne sont connus qu'une fois celle-ci reprise.
+    const text = JSON.stringify([plan.body.env ?? {}, plan.body.compose ?? '', plan.files])
+    const missing = targets.find(({ host }) => text.includes(host) && isDatabase(host) && !targetReady(host))
+    if (missing) throw new Error(`utilise « ${missing.name} », pas encore repris`)
+  }
+  if (!item.serviceId) {
+    // Créé juste avant une coupure, sans avoir été noté.
+    const same = await queryOne('SELECT id FROM services WHERE environment_id = $1 AND name = $2', [environmentId, plan.name])
+    item.serviceId = same?.id ?? (await createService(nkserv, source, context))
+    await save()
+  }
+  const id = item.serviceId!
+  if (plan.database) {
+    await startAndWait(nkserv, id, plan.name)
+    const target = targets.find((entry) => entry.host === plan.host)!
+    target.connection = (await nkserv.send('GET', `/services/${id}`)).connection
+    target.database = plan.database
+  }
+  if (done) return
+  await copyData(plan, item, false)
+  if (plan.database || plan.cold) return
+  if (!plan.running) return void plan.notes.push('arrêté dans Dokploy : repris à l’arrêt')
+  await verifyApplication(nkserv, plan, item)
+}
+
+async function createService(nkserv: Writer, source: Source, context: Context): Promise<string> {
+  const { plan, projectId, environmentId, userId, targets } = context
+  const body = { ...plan.body }
+  if (body.env) {
+    const { env, changed } = rewriteEnv(body.env, targets)
+    body.env = env
+    if (changed.length) plan.notes.push(`variables adaptées aux nouvelles adresses : ${changed.join(', ')}`)
+  }
+  if (body.compose) body.compose = rewrite(body.compose, targets)
+  const reachable = plan.domains.length > 0
+  const { id } = await nkserv.send('POST', `/projects/${projectId}/services`, {
+    ...body,
+    kind: plan.kind,
+    name: plan.name,
+    environmentId,
+    autoDeploy: plan.autoDeploy,
+    deploy: false,
+    // Une adresse de plus, pour essayer avant de changer quoi que ce soit au domaine.
+    address: reachable && plan.domains.every((domain) => !domain.generate),
+  })
+  if (plan.registry)
+    await queryMany(
+      'INSERT INTO registries(user_id, server, username, password_enc) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+      [userId, plan.registry.server, plan.registry.username, encrypt(plan.registry.password)],
+    )
+  await connectGit(source, plan, id, userId)
+  if (plan.project) {
+    await nkserv.send('POST', `/services/${id}/compose/read`, {})
+  }
+  // Tel quel : le mot de passe d'un visiteur peut être plus court que ce que l'écran accepte aujourd'hui.
+  if (plan.protection)
+    await queryMany('UPDATE services SET auth_enc = $2, auth_user = $3 WHERE id = $1', [
+      id,
+      encrypt(plan.protection.password),
+      plan.protection.user,
+    ])
+  await addExtras(nkserv, { ...plan, protection: undefined }, id, targets)
+  if (plan.backup)
+    await nkserv
+      .send('PUT', `/services/${id}/backup-schedule`, { everyHours: plan.backup.everyHours, keep: plan.backup.keep })
+      .catch((error) => plan.notes.push(`sauvegarde programmée non reprise : ${error.message}`))
+  await addDomains(nkserv, source, plan, id)
+  return id
+}
+
+async function connectGit(source: Source, plan: ServicePlan, id: string, userId: string) {
+  const url: string | undefined = plan.body.url
+  if (!url) return
+  const { host, pathname } = new URL(url)
+  const login = pathname.split('/')[1]!
+  let connection: string | undefined
+  if (plan.githubId) connection = await githubConnection(source, userId, plan.githubId, login)
+  else if (host === new URL(config.github.url).host) {
+    // Un dépôt GitHub donné par son adresse ou par une clé SSH : l'application déjà installée sur ce compte y donne accès.
+    const own = source.tables.application!.find((entry) => entry.githubId && entry.owner?.toLowerCase() === login.toLowerCase())
+    if (own) connection = await githubConnection(source, userId, own.githubId, login)
+  } else {
+    const provider = source.tables.gitlab!.find((entry) => entry.accessToken && new URL(entry.gitlabUrl).host === host)
+    if (provider) await queryMany('UPDATE services SET git_token_enc = $2 WHERE id = $1', [id, encrypt(provider.accessToken)])
+    plan.notes.push(`dépôt sur ${host} : s’il est privé, reconnecter ce compte Git pour les prochains déploiements`)
+  }
+  if (connection) await queryMany('UPDATE services SET git_connection_id = $2 WHERE id = $1', [id, connection])
+}
+
+/** Dokploy servait déjà ces domaines sur cette machine, et c'est l'administrateur qui les reprend : la preuve est faite. */
+async function addDomains(nkserv: Writer, source: Source, plan: ServicePlan, id: string) {
+  for (const domain of plan.domains)
+    try {
+      const { id: domainId } = await nkserv.send('POST', `/services/${id}/domains`, domain)
+      if (!domain.hostname) continue
+      const row = (await queryOne('SELECT * FROM domains WHERE id = $1', [domainId]))!
+      const held = await queryOne('SELECT 1 FROM domains WHERE hostname = $1 AND user_id <> $2 AND verified', [
+        row.hostname,
+        row.user_id,
+      ])
+      if (held) plan.notes.push(`domaine ${row.hostname} déjà tenu par un autre compte : à vérifier par DNS`)
+      else await queryMany('UPDATE domains SET verified = true WHERE id = $1', [domainId])
+      await addCertificate(source, row)
+    } catch (error) {
+      plan.notes.push(`domaine ${domain.hostname ?? 'généré'} non repris : ${(error as Error).message}`)
+    }
+}
+
+async function addCertificate(source: Source, domain: Row) {
+  for (const entry of source.tables.certificate!)
+    try {
+      const { chain, key, expires } = parseCertificate(entry.certificateData, entry.privateKey, domain.hostname)
+      await queryMany('UPDATE domains SET cert_pem = $2, key_enc = $3, cert_expires_at = $4 WHERE id = $1', [
+        domain.id,
+        chain,
+        encrypt(key),
+        expires,
+      ])
+      return
+    } catch {
+      // Celui d'un autre domaine, ou expiré.
+    }
+}
+
+async function sizeVolumes(plan: ServicePlan) {
+  const { data, sizes } = await agent('dokployMeasure', {
+    sources: plan.data.map((entry) => entry.source),
+    project: plan.project,
+  })
+  if (plan.project) {
+    plan.data = data
+    plan.body.volumeSizeMb = 1024
+  }
+  plan.data.forEach(({ volume, source }, index) => {
+    const { usedMb, error } = sizes[index]
+    if (error) plan.notes.push(`${source.from} : ${error}`)
+    const sizeMb = Math.max(1024, Math.ceil(usedMb * 1.5))
+    const own = plan.body.volumes?.find((entry: any) => entry.name === volume)
+    if (own) own.sizeMb = sizeMb
+    else plan.body.volumeSizeMb = Math.max(plan.body.volumeSizeMb ?? 1024, sizeMb)
+  })
+}
+
+/** `final` : Dokploy est arrêté, la copie est définitive et contrôlée. */
+async function copyData(plan: ServicePlan, item: Item, final: boolean) {
+  const service = (await queryOne('SELECT id, user_id FROM services WHERE id = $1', [item.serviceId]))!
+  const volumes = await queryMany('SELECT id, name, size_mb FROM volumes WHERE service_id = $1', [service.id])
+  const target = (volume: Row) => ({
+    serviceId: service.id,
+    userId: service.user_id,
+    volumeId: volume.id,
+    sizeMb: volume.size_mb,
+    verify: final,
+  })
+  if (plan.database) {
+    // Une base neuve peut refuser l'import juste après le démarrage de son conteneur.
+    for (let attempt = 1; ; attempt++)
+      try {
+        const { notes } = await agent('dokployCopyDatabase', { ...target(volumes[0]!), host: plan.host, database: plan.database })
+        plan.notes.push(...notes)
+        break
+      } catch (error) {
+        if (attempt === 10 || !/connect|starting up|shutting down|socket|refused|Aucun conteneur/i.test((error as Error).message))
+          throw error
+        await sleep(3000)
+      }
+    if (final) item.copied = plan.data.map((entry) => entry.source.from)
+    return
+  }
+  if (plan.cold && !final) return
+  if (plan.project && !plan.data.length) plan.data = (await agent('dokployMeasure', { sources: [], project: plan.project })).data
+  for (const { volume, source } of plan.data) {
+    const found = volumes.find((entry) => entry.name === volume)
+    if (!found) {
+      if (final) plan.notes.push(`volume ${source.from} sans équivalent ici : gardé dans Docker`)
+      continue
+    }
+    await agent('dokployCopyVolume', { ...target(found), source })
+    if (final && source.type === 'volume') item.copied.push(source.from)
+  }
+}
+
+async function waitDeployment(nkserv: Writer, id: string): Promise<{ status: string; error?: string }> {
+  // Une construction a son propre délai, fixé par l'offre : celui-ci n'est qu'un garde-fou.
+  for (let attempt = 0; attempt < 2700; attempt++) {
+    const [last] = (await nkserv.send('GET', `/services/${id}`)).deployments
+    if (['live', 'failed', 'canceled'].includes(last?.status)) return last
+    await sleep(2000)
+  }
+  return { status: 'failed', error: 'aucune réponse après 90 minutes' }
+}
+
+/** Démarre un service, ou le déploie s'il ne l'a jamais été, et attend qu'il soit en marche. */
+async function startAndWait(nkserv: Writer, id: string, name: string) {
+  const { current_deployment } = (await queryOne('SELECT current_deployment FROM services WHERE id = $1', [id]))!
+  if (!current_deployment) {
+    await nkserv.send('POST', `/services/${id}/deploy`, {})
+    const { status, error } = await waitDeployment(nkserv, id)
+    if (status !== 'live') throw new Error(`démarrage impossible : ${error ?? status}`)
+    return
+  }
+  await nkserv.send('POST', `/services/${id}/start`, {})
+  for (let attempt = 0; attempt < 60; attempt++) {
+    await sleep(1000)
+    if ((await nkserv.send('GET', `/services/${id}`)).state === 'en marche') return
+  }
+  throw new Error(`« ${name} » ne démarre pas`)
+}
+
+/** Construit, démarre, vérifie que l'application répond, puis l'arrête : la bascule n'aura plus rien à construire. */
+async function verifyApplication(nkserv: Writer, plan: ServicePlan, item: Item) {
+  const id = item.serviceId!
+  let last: { status: string; error?: string } = { status: 'failed', error: 'aucun dépôt' }
+  if (plan.kind !== 'git' || plan.body.url) {
+    await nkserv.send('POST', `/services/${id}/deploy`, {})
+    last = await waitDeployment(nkserv, id)
+  }
+  if (last.status !== 'live' && plan.kind === 'git') {
+    // Construite autrement par Dokploy : son image, qui marche déjà, prend le relais.
+    const { image } = await agent('dokployKeepImage', { host: plan.host, serviceId: id }).catch(() => {
+      throw new Error(last.error ?? 'construction impossible')
+    })
+    await queryMany(
+      "UPDATE services SET kind = 'image', config = (config - 'mode' - 'dockerfile') || jsonb_build_object('image', $2::text) WHERE id = $1",
+      [id, image],
+    )
+    plan.notes.push(
+      `image construite par Dokploy gardée (${last.error ?? 'pas de dépôt'}) : choisir le dépôt pour les prochaines versions`,
+    )
+    await nkserv.send('POST', `/services/${id}/deploy`, {})
+    last = await waitDeployment(nkserv, id)
+  }
+  if (last.status !== 'live') throw new Error(last.error ?? 'l’application ne démarre pas')
+  await nkserv.send('POST', `/services/${id}/stop`, {})
+}
+
+// --- Basculer
+
+const hosts = () =>
+  Object.values(state.items)
+    .filter((item) => item.status === 'repris')
+    .map((item) => item.host)
+
+export function switchOver(app: FastifyInstance, options: { force?: boolean }) {
+  if (state.phase !== 'préparé') badRequest('Lancez d’abord la reprise')
+  const behind = Object.values(state.items).filter((item) => item.status !== 'repris' && item.running)
+  if (behind.length && !options.force)
+    throw new HttpError(
+      409,
+      `Pas encore repris : ${behind.map((item) => item.name).join(', ')}. Ils s’arrêteraient avec Dokploy.`,
+    )
+  launch('Bascule', async () => {
+    const source = await readSource()
+    const unknown = source.projects.flatMap(servicesOf).filter((service) => !state.items[service.id])
+    if (unknown.length)
+      throw new Error(
+        `Créés dans Dokploy depuis la reprise : ${unknown.map((service) => service.name).join(', ')}. Relancer la reprise d’abord.`,
+      )
+    const plans = source.projects.flatMap((project) =>
+      servicesOf(project)
+        .filter((plan) => state.items[plan.id]!.status === 'repris')
+        .map((plan) => ({ plan, item: state.items[plan.id]! })),
+    )
+    const settings = source.tables.webServerSettings![0]
+    try {
+      await finalCopy(app, plans)
+    } catch (error) {
+      say('La copie finale a échoué : Dokploy est remis en marche')
+      await stopHere(
+        app,
+        plans.map(({ item }) => item),
+      )
+      await agent('dokployStart')
+      throw error
+    }
+    say('Ports 80 et 443')
+    const { count } = await agent('dokployCertificates').catch(() => ({ count: 0 }))
+    if (count) say(`${count} certificat(s) HTTPS repris`)
+    await agent('dokployStop', { hosts: [], proxy: true })
+    // À partir d'ici, un retour passe par le bouton « Revenir à Dokploy ».
+    state.phase = 'basculé'
+    state.switchedAt = new Date().toISOString()
+    await save()
+    const admin = await queryOne("SELECT email FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1")
+    try {
+      await setProxy({ port: 80, email: settings?.letsEncryptEmail || admin!.email })
+    } catch (error) {
+      say('Le port 80 n’a pas pu être pris : Dokploy est remis en marche')
+      await restore(
+        app,
+        plans.map(({ item }) => item),
+      )
+      throw error
+    }
+    for (const { plan, item } of plans.toSorted((a, b) => Number(isBase(b.plan)) - Number(isBase(a.plan)))) {
+      if (!plan.running) continue
+      say(`Démarrage de ${plan.name}`)
+      await asOwner(app, item, (nkserv) => startAndWait(nkserv, item.serviceId!, plan.name)).catch((error) => {
+        item.error = `ne démarre pas : ${error.message}`
+      })
+    }
+    await moveWebhooks()
+    const down = plans.filter(({ item }) => item.error)
+    say(down.length ? `Basculé, mais ${down.length} service(s) ne démarrent pas` : 'Basculé : nkserv sert tous les sites')
+  })
+}
+
+async function asOwner<T>(app: FastifyInstance, item: Item, work: (nkserv: Writer) => Promise<T>) {
+  const service = await queryOne('SELECT user_id FROM services WHERE id = $1', [item.serviceId])
+  if (!service) throw new Error('supprimé dans nkserv')
+  return withWriter(app, service.user_id, work)
+}
+
+/** Plus rien n'écrit dans Dokploy : cette copie est complète, et comptée. */
+async function finalCopy(app: FastifyInstance, plans: { plan: ServicePlan; item: Item }[]) {
+  const bases = plans.filter(({ plan }) => plan.database)
+  for (const { plan, item } of bases) {
+    say(`Démarrage de la base ${plan.name}`)
+    await asOwner(app, item, (nkserv) => startAndWait(nkserv, item.serviceId!, plan.name))
+  }
+  say('Arrêt des applications dans Dokploy')
+  // Dokploy en premier : il ne relancera ni ne déploiera rien pendant la copie.
+  await agent('dokployStop', {
+    hosts: ['dokploy', ...plans.filter(({ plan }) => !plan.database).map(({ plan }) => plan.host)],
+    proxy: false,
+  })
+  for (const { plan, item } of plans) {
+    if (!plan.data.length && !plan.project && !plan.database) continue
+    say(`Copie finale de ${plan.name}`)
+    item.copied = []
+    await copyData(plan, item, true)
+    item.error = undefined
+    await save()
+  }
+  await agent('dokployStop', { hosts: bases.map(({ plan }) => plan.host), proxy: false })
+  // Arrêtée dans Dokploy, elle n'était en marche que pour recevoir ses données.
+  await stopHere(
+    app,
+    bases.filter(({ plan }) => !plan.running).map(({ item }) => item),
+  )
+}
+
+async function stopHere(app: FastifyInstance, items: Item[]) {
+  for (const item of items)
+    await asOwner(app, item, (nkserv) => nkserv.send('POST', `/services/${item.serviceId}/stop`, {})).catch(() => {})
+}
+
+/** Chaque application GitHub reprise prévient maintenant nkserv, au lieu de Dokploy. */
+async function moveWebhooks(back = false) {
+  const url = `${config.publicUrl}/hooks/github`
+  if (!back && !reachableFromInternet(config.publicUrl))
+    return say('GitHub ne peut pas joindre cette adresse : déploiement automatique en attente')
+  const seen = new Set<string>()
+  for (const row of await queryMany('SELECT app_enc FROM git_connections WHERE app_enc IS NOT NULL')) {
+    const own = readOwnApp(row.app_enc)!
+    if (seen.has(own.clientId)) continue
+    seen.add(own.clientId)
+    const target = back ? state.webhooks[own.clientId] : url
+    if (!target) continue
+    await moveWebhook(own, target).then(
+      (before) => {
+        // L'adresse d'origine, même si celle de nkserv change ensuite.
+        if (!back && before !== url) state.webhooks[own.clientId] ??= before
+      },
+      (error) => say(`Webhook GitHub non déplacé : ${error.message}`),
+    )
+  }
+}
+
+/** L'adresse de nkserv a changé : GitHub doit la connaître. */
+export async function followAddress() {
+  if (state.phase !== 'basculé' && state.phase !== 'supprimé') return
+  await moveWebhooks()
+  await save()
+}
+
+export function goBack(app: FastifyInstance) {
+  // Possible aussi quand une bascule a été coupée en route.
+  if (state.phase !== 'basculé' && state.phase !== 'préparé') badRequest('Rien à annuler')
+  launch('Retour à Dokploy', async () => {
+    say('Arrêt des services dans nkserv')
+    await restore(
+      app,
+      Object.values(state.items).filter((item) => item.serviceId),
+    )
+    await moveWebhooks(true)
+    say('Dokploy sert à nouveau les sites')
+  })
+}
+
+async function restore(app: FastifyInstance, items: Item[]) {
+  await stopHere(app, items)
+  await setProxy(null)
+  say('Redémarrage de Dokploy')
+  await agent('dokployStart')
+  state.phase = 'préparé'
+  await save()
+}
+
+// --- Supprimer Dokploy
+
+export async function removeDokploy(app: FastifyInstance, options: { erase: boolean; force: boolean }) {
+  if (state.phase !== 'basculé') badRequest('Basculez d’abord vers nkserv')
+  const items = Object.values(state.items)
+  // Réparé depuis la bascule : ce n'est plus une panne.
+  for (const item of items.filter((entry) => entry.status === 'repris' && entry.error))
+    await asOwner(app, item, async (nkserv) => {
+      if ((await nkserv.send('GET', `/services/${item.serviceId}`)).state === 'en marche') item.error = undefined
+    }).catch(() => {})
+  const lost = items.filter((item) => item.status !== 'repris' || item.error)
+  if (lost.length && !options.force)
+    throw new HttpError(409, `Pas repris ou en panne : ${lost.map((item) => item.name).join(', ')}`)
+  launch('Suppression de Dokploy', async () => {
+    say('Archive des réglages de Dokploy')
+    state.archive = (await agent('dokployArchive')).path
+    say('Retrait de Dokploy')
+    const { left } = await agent('dokployRemove', {
+      hosts: hosts(),
+      // Seulement ce dont la copie finale a été comptée : le reste demeure dans Docker.
+      volumes: options.erase
+        ? items.filter((item) => item.status === 'repris' && !item.error).flatMap((item) => item.copied)
+        : [],
+      erase: options.erase,
+    })
+    state.left = left
+    state.phase = 'supprimé'
+    await configureProxy()
+    say('Dokploy est supprimé')
+  })
+}
+
+export type { AccountPlan }

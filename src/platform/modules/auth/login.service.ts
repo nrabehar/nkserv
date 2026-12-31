@@ -2,7 +2,7 @@ import type { FastifyReply } from 'fastify'
 import { decrypt, randomToken, sha256 } from '../../core/crypto.ts'
 import { queryMany, queryOne } from '../../core/database.ts'
 import { HttpError } from '../../core/errors.ts'
-import { hashPassword, verifyPassword } from './password.ts'
+import { hashPassword, isForeignHash, verifyPassword } from './password.ts'
 import { isSecure, sessionCookie } from './session.ts'
 import { checkTotp } from './totp.ts'
 
@@ -44,6 +44,8 @@ export async function login(address: string, password: string, code: string | un
     )
       throw new HttpError(401, 'Code à usage unique incorrect')
   }
+  if (isForeignHash(user.password_hash))
+    await queryMany('UPDATE users SET password_hash = $2 WHERE id = $1', [user.id, await hashPassword(password)])
   attempts.delete(`mail:${email}`)
   return createSession(user.id, origin)
 }

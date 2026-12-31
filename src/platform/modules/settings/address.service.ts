@@ -22,7 +22,33 @@ function apply(address: Address) {
   config.proxyPlatform = true
 }
 
+type Proxy = { port: number; email: string }
+const PROXY_KEY = 'proxy'
+let proxy: Proxy | null = null
+
+function applyProxy(next: Proxy | null) {
+  proxy = next
+  config.proxyPort = next?.port ?? INSTALLED.port
+  config.acme = !!next?.email || !!saved || INSTALLED.acme
+}
+/** Ceux de l'installation, repris si l'on revient en arrière. */
+const INSTALLED = { port: config.proxyPort, acme: config.acme }
+
+/** Change les ports du proxy sans réinstaller : utile quand un autre proxy rend 80 et 443. `null` : ceux de l'installation. */
+export async function setProxy(next: Proxy | null): Promise<void> {
+  if (next)
+    await queryMany(
+      'INSERT INTO platform_settings(key, value_enc) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value_enc = $2',
+      [PROXY_KEY, encrypt(JSON.stringify(next))],
+    )
+  else await queryMany('DELETE FROM platform_settings WHERE key = $1', [PROXY_KEY])
+  applyProxy(next)
+  await configureProxy()
+}
+
 export async function loadAddress(): Promise<void> {
+  const ports = await queryOne('SELECT value_enc FROM platform_settings WHERE key = $1', [PROXY_KEY])
+  if (ports) applyProxy(JSON.parse(decrypt(ports.value_enc)))
   const row = await queryOne('SELECT value_enc FROM platform_settings WHERE key = $1', [KEY])
   if (row) apply(JSON.parse(decrypt(row.value_enc)))
 }
@@ -89,5 +115,7 @@ export async function setDirectAccess(closed: boolean): Promise<void> {
 /** Le proxy du serveur local a besoin de l'adresse e-mail pour demander les certificats. */
 export async function configureProxy(): Promise<void> {
   const server = await queryOne('SELECT id FROM servers WHERE name = $1', [LOCAL_SERVER])
-  if (saved && server && isServerOnline(server.id)) await callAgent(server.id, 'configureProxy', { acmeEmail: saved.email }).done
+  if (!server || !isServerOnline(server.id)) return
+  const acmeEmail = saved?.email ?? proxy?.email
+  await callAgent(server.id, 'configureProxy', { acmeEmail, port: config.proxyPort }).done
 }

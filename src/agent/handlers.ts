@@ -2,6 +2,19 @@
 import { readRepository } from './build/repository.ts'
 import { send } from './connection.ts'
 import { createBackup, removeBackup, restoreBackup, uploadBackup } from './runtime/backups.ts'
+import {
+  dokployArchive,
+  dokployCertificates,
+  dokployCopyDatabase,
+  dokployCopyVolume,
+  dokployKeepImage,
+  dokployMeasure,
+  dokployRead,
+  dokployRemove,
+  dokployStart,
+  dokployState,
+  dokployStop,
+} from './runtime/dokploy.ts'
 import { importChunk, importDatabase } from './runtime/database-import.ts'
 import { removeNetwork, removeService, restartService, setServiceRunning } from './runtime/containers.ts'
 import { applyLimits, cancelDeploy, deploy, finishDeploy, removeDeployment } from './runtime/deploy.ts'
@@ -65,6 +78,17 @@ const operations: Record<string, (params: any, context: Context) => Promise<unkn
   restartProxy,
   logs: streamLogs,
   terminal: streamTerminal,
+  dokployState,
+  dokployRead: (params, { emit }) => dokployRead(params, emit),
+  dokployMeasure,
+  dokployCopyVolume,
+  dokployCopyDatabase,
+  dokployKeepImage,
+  dokployCertificates,
+  dokployArchive,
+  dokployStop,
+  dokployStart,
+  dokployRemove,
   stopStream: async (params) => streams.get(params.id)?.stop(),
 }
 

@@ -104,7 +104,7 @@ Un Dockerfile du dépôt les demande avec `ARG NOM`, et la valeur reste alors da
 - **Entretien du serveur** : place occupée, retrait des images inutilisées et redémarrage du proxy.
 - **Ligne de commande** : créer un jeton dans Intégrations, puis `node cli/nkserv.ts login <adresse> <jeton>`.
   `npm link` installe la commande `nkserv`.
-- **Venir de Dokploy** : `nkserv dokploy` reprend projets, bases et volumes. Voir [docs/dokploy.md](docs/dokploy.md).
+- **Venir de Dokploy** : Administration reprend comptes, projets, données et application GitHub, puis supprime Dokploy. Voir [docs/dokploy.md](docs/dokploy.md).
 
 ## Fonctionnement
 

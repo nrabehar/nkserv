@@ -14,6 +14,7 @@ import { consoleRoutes, serverMaintenanceRoutes } from './modules/console/consol
 import { activityRoutes } from './modules/activity/activity.routes.ts'
 import { backupsRoutes } from './modules/databases/backups.routes.ts'
 import { deploymentsRoutes } from './modules/deployments/deployments.routes.ts'
+import { dokployRoutes } from './modules/dokploy/dokploy.routes.ts'
 import { domainsRoutes } from './modules/domains/domains.routes.ts'
 import { proxyRoutes } from './modules/domains/proxy.routes.ts'
 import { metricsRoutes } from './modules/metrics/metrics.routes.ts'
@@ -80,6 +81,7 @@ const privateModules = [
   adminPaymentRoutes,
   adminRoutes,
   updateRoutes,
+  dokployRoutes,
   addressRoutes,
   alertsRoutes,
   metricsRoutes,

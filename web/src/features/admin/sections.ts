@@ -1,4 +1,4 @@
-import { Boxes, Globe, RefreshCw, ScrollText, Server, Users, Wallet } from 'lucide-react'
+import { Boxes, Download, Globe, RefreshCw, ScrollText, Server, Users, Wallet } from 'lucide-react'
 
 export const ADMIN_SECTIONS = [
   { slug: '', label: 'Utilisateurs', icon: Users },
@@ -7,5 +7,6 @@ export const ADMIN_SECTIONS = [
   { slug: 'domaine', label: 'Domaine', icon: Globe },
   { slug: 'paiements', label: 'Paiements', icon: Wallet },
   { slug: 'mises-a-jour', label: 'Mises à jour', icon: RefreshCw },
+  { slug: 'dokploy', label: 'Dokploy', icon: Download },
   { slug: 'journal', label: 'Journal', icon: ScrollText },
 ]

@@ -24,7 +24,7 @@ type EnvironmentPlan = { name: string; isDefault: boolean; services: Plan[] }
 type ProjectPlan = { name: string; environments: EnvironmentPlan[] }
 
 const CHUNK = 4 * 1048576
-const DATABASES: DokployEngine[] = ['postgres', 'mysql', 'mariadb', 'mongo', 'redis']
+export const DATABASES: DokployEngine[] = ['postgres', 'mysql', 'mariadb', 'mongo', 'redis']
 
 /** `fetch` abandonne après cinq minutes sans réponse : un gros import dure plus longtemps. */
 function call(address: string, method: string, headers: Record<string, string>, body?: Buffer | string): Promise<any> {
@@ -87,7 +87,8 @@ const writer = ({ url, token }: Access) => {
       call(base + path, 'PUT', { ...headers, 'content-type': 'application/octet-stream' }, body),
   }
 }
-type Writer = ReturnType<typeof writer>
+export type Writer = Pick<ReturnType<typeof writer>, 'send'>
+type Uploader = ReturnType<typeof writer>
 
 /** Une clé sans ce droit, ou un Dokploy plus ancien, n'empêche pas de reprendre le reste. */
 async function readTasks(get: ReturnType<typeof reader>, id: string, notes: string[]): Promise<Plan['tasks']> {
@@ -159,7 +160,7 @@ async function sizeVolumes(plan: Plan) {
   }
 }
 
-async function upload(nkserv: Writer, target: string, source: AsyncIterable<Buffer>) {
+async function upload(nkserv: Uploader, target: string, source: AsyncIterable<Buffer>) {
   const id = randomUUID()
   let offset = 0
   let parts: Buffer[] = []
@@ -187,7 +188,7 @@ async function upload(nkserv: Writer, target: string, source: AsyncIterable<Buff
 
 const megabytes = (bytes: number) => `${Math.max(0.1, bytes / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`
 
-async function copyDatabase(nkserv: Writer, plan: Plan, id: string) {
+async function copyDatabase(nkserv: Uploader, plan: Plan, id: string) {
   if (plan.database!.engine === 'redis') {
     const [volume] = (await nkserv.send('GET', `/services/${id}`)).volumes
     console.log(`    contenu de Redis : ${megabytes(await upload(nkserv, `/volumes/${volume.id}`, await redisArchive(plan)))}`)
@@ -276,7 +277,7 @@ export async function migrate(from: Access, to: Access | undefined, options: Opt
 }
 
 /** Ce qui entoure le service : un refus se signale sans empêcher la suite. */
-async function addExtras(nkserv: Writer, plan: Plan, id: string, targets: Target[]) {
+export async function addExtras(nkserv: Writer, plan: Plan, id: string, targets: Target[]) {
   const attempt = async (what: string, action: () => Promise<unknown>) => {
     try {
       await action()
@@ -300,7 +301,7 @@ async function addExtras(nkserv: Writer, plan: Plan, id: string, targets: Target
 }
 
 async function migrateService(
-  nkserv: Writer,
+  nkserv: Uploader,
   plan: Plan,
   context: { projectId: string; environmentId: string; targets: Target[]; present?: Any; options: Options },
 ) {

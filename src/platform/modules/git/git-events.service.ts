@@ -53,18 +53,23 @@ const firstDelivery = (service: Row, hook: Hook, body: any, db?: Db) =>
   )
 
 /** L'application GitHub a un seul webhook : il faut retrouver les services qui suivent le dépôt. */
-export async function handleAppEvent(hook: Hook, body: any) {
+/** `connections` : celles de l'application qui a signé. Sans elles, l'application de la plateforme. */
+export async function handleAppEvent(hook: Hook, body: any, connections?: string[]) {
   const installation = Number(body.installation?.id)
   if (!installation) return { ignored: 'installation' }
   if (hook.event === 'installation' && body.action === 'deleted') {
-    await queryMany('DELETE FROM git_connections WHERE installation_id = $1', [installation])
+    await queryMany(
+      'DELETE FROM git_connections WHERE installation_id = $1 AND CASE WHEN $2::uuid[] IS NULL THEN app_enc IS NULL ELSE id = ANY($2) END',
+      [installation, connections ?? null],
+    )
     return { removed: true }
   }
   if (hook.event !== 'push' && !isPullRequest(hook)) return { ignored: 'événement' }
   const services = await queryMany(
     `SELECT s.* FROM services s JOIN git_connections c ON c.id = s.git_connection_id
-     WHERE c.installation_id = $1 AND s.preview_of IS NULL AND s.config->>'url' IS NOT NULL`,
-    [installation],
+     WHERE c.installation_id = $1 AND s.preview_of IS NULL AND s.config->>'url' IS NOT NULL
+     AND CASE WHEN $2::uuid[] IS NULL THEN c.app_enc IS NULL ELSE c.id = ANY($2) END`,
+    [installation, connections ?? null],
   )
   const repository = String(body.repository?.full_name ?? '').toLowerCase()
   const results = []
