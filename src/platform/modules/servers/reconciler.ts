@@ -1,5 +1,6 @@
 import { queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
 import { wakeQueue } from '../deployments/deployment.queue.ts'
+import { retireForgotten } from '../deployments/deployment.runner.ts'
 import { enqueueDeployment } from '../deployments/deployment.service.ts'
 import { lockUser } from '../quotas/quotas.service.ts'
 import { askAgent, containersByServer } from './agent-hub.ts'
@@ -33,17 +34,20 @@ export async function reconcileServer(serverId: string) {
   }
   // Une version en échec encore présente est retirée avant tout démarrage : deux versions partageraient les volumes.
   const others = real.filter((c) => !want.some((s) => s.current_deployment === c.deploymentId)).map((c) => c.deploymentId)
-  const failed = others.length
-    ? await queryMany("SELECT id, service_id FROM deployments WHERE id = ANY($1) AND status IN ('failed','canceled')", [
-        [...new Set(others)],
-      ])
+  const past = others.length
+    ? await queryMany(
+        "SELECT id, service_id, status FROM deployments WHERE id = ANY($1) AND status IN ('failed','canceled','replaced')",
+        [[...new Set(others)]],
+      )
     : []
   for (const service of want) {
     if (service.busy) continue
-    const leftovers = failed.filter((deployment) => deployment.service_id === service.id)
+    const old = past.filter((deployment) => deployment.service_id === service.id)
+    const leftovers = old.filter((deployment) => deployment.status !== 'replaced')
     for (const { id } of leftovers)
       await act(`échec:${id}`, () => askAgent(serverId, 'removeDeployment', { serviceId: service.id, deploymentId: id }))
     if (leftovers.length || !service.current_deployment) continue
+    if (old.length) await act(`ancien:${service.id}`, () => retireForgotten(service))
     const mine = real.filter((c) => c.deploymentId === service.current_deployment)
     const shouldRun = service.desired === 'running' && !service.asleep && service.user_status === 'active'
     if (!shouldRun && real.some((c) => c.serviceId === service.id && c.state !== 'exited'))

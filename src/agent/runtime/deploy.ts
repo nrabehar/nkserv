@@ -8,6 +8,7 @@ import { pullLimited } from './images.ts'
 import { tailLogs } from './logs.ts'
 import { networkName } from './names.ts'
 import { attachProxy } from './proxy.ts'
+import { assertNotRestoring } from './restore-lock.ts'
 import { retirable } from './retire.ts'
 import { type DeployEvent, RunningDeployments } from './running-deployments.ts'
 import { runToCompletion } from './tasks.ts'
@@ -66,6 +67,7 @@ async function run(spec: DeploySpec, signal: AbortSignal, emit: (event: DeployEv
     if (process.platform === 'linux') await applyEgressRules()
     await attachProxy(network)
 
+    assertNotRestoring(spec.serviceId)
     if (spec.units.some((u) => u.volumes.length))
       for (const container of await listContainers(spec.serviceId, false)) {
         log('[nkserv] Arrêt de l’ancienne version (volume partagé)')

@@ -6,6 +6,7 @@ import { type ApiRequest } from '../../core/http.ts'
 import { findOwned } from '../../core/ownership.ts'
 import { badRequest, parseChoice, parseInteger, parseString, UUID_TEXT } from '../../core/validation.ts'
 import { audit } from '../audit/audit.service.ts'
+import { throttle } from '../auth/login.service.ts'
 import { hashPassword, verifyPassword } from '../auth/password.ts'
 import { readSession } from '../auth/session.ts'
 import { checkTotp, newTotpSecret } from '../auth/totp.ts'
@@ -54,6 +55,8 @@ export async function accountRoutes(app: FastifyInstance) {
   }
 
   const confirm = async (req: FastifyRequest<ApiRequest>) => {
+    // Une session volée ne permet pas d'essayer des mots de passe sans fin.
+    throttle(`confirmation:${req.user.id}`, 10)
     if (!(await verifyPassword(String(req.body?.password ?? ''), req.user.password_hash)))
       throw new HttpError(403, 'Mot de passe incorrect')
   }

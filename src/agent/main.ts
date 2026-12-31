@@ -6,11 +6,13 @@ import { initCgroups } from './runtime/cgroups.ts'
 import { applyEgressRules, createBuildNetwork, egressFiltered } from './runtime/egress.ts'
 import { collectMetrics, setLastSample } from './runtime/metrics.ts'
 import { ensureProxy } from './runtime/proxy.ts'
+import { appCaps } from './runtime/user-caps.ts'
 import { loadProxySettings } from './runtime/proxy-settings.ts'
 
 const info = await initCgroups()
 // En premier : après un redémarrage du serveur, Docker a déjà relancé les applications.
 await applyEgressRules()
+await appCaps.restore()
 await cleanupBuilds()
 loadProxySettings()
 await ensureProxy(agentConfig.proxy)

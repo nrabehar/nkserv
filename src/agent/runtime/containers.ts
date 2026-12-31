@@ -3,6 +3,7 @@ import { dockerApi, ignoreMissing, withQuery } from '../docker/client.ts'
 import { onLast, sampleContainer } from './metrics.ts'
 import { networkName, volumeName } from './names.ts'
 import { PROXY_CONTAINER, repairProxyPort } from './proxy.ts'
+import { assertNotRestoring } from './restore-lock.ts'
 import { appCaps } from './user-caps.ts'
 
 export const listContainers = (serviceId: string, all = true) =>
@@ -46,6 +47,7 @@ const versionContainers = async (serviceId: string, deploymentId?: string) =>
 
 /** `deploymentId` : la version à démarrer. Un arrêt vaut pour toutes. */
 export async function setServiceRunning(params: { serviceId: string; run: boolean; deploymentId?: string }) {
+  if (params.run) assertNotRestoring(params.serviceId)
   const containers = await versionContainers(params.serviceId, params.run ? params.deploymentId : undefined)
   for (const container of containers) {
     if (!params.run) {
@@ -58,6 +60,7 @@ export async function setServiceRunning(params: { serviceId: string; run: boolea
 }
 
 export async function restartService(params: { serviceId: string; deploymentId?: string }) {
+  assertNotRestoring(params.serviceId)
   for (const container of await versionContainers(params.serviceId, params.deploymentId))
     await dockerApi('POST', `/containers/${container.Id}/restart?t=10`)
 }

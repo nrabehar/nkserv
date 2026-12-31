@@ -3,12 +3,14 @@ import { config } from './core/config.ts'
 import { pool } from './core/database.ts'
 import { startJobs } from './jobs.ts'
 import { stopQueue, wakeQueue } from './modules/deployments/deployment.queue.ts'
+import { recoverBackups } from './modules/databases/backups.service.ts'
 import { recoverDeployments } from './modules/deployments/deployment.service.ts'
 import { loadAddress } from './modules/settings/address.service.ts'
 
 await loadAddress()
 const app = await buildApp()
 await recoverDeployments()
+await recoverBackups()
 const stopJobs = startJobs()
 await app.listen({ host: config.host, port: config.port })
 wakeQueue()

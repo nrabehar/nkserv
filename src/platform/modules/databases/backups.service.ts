@@ -21,6 +21,20 @@ export async function signedUrl(target: S3Target, method: 'GET' | 'PUT' | 'DELET
   return presign(objectUrl(target, key), method, target, expiresSec)
 }
 
+/** Au démarrage : une sauvegarde interrompue ne finira pas, et empêcherait toutes les suivantes. */
+export const recoverBackups = () =>
+  queryMany("UPDATE backups SET status = 'failed', error = 'Interrompue par un redémarrage' WHERE status = 'running'")
+
+/** Au retour d'un serveur : le fichier d'une sauvegarde interrompue n'est compté nulle part. */
+export async function discardFailedBackups(serverId: string) {
+  const failed = await queryMany(
+    `SELECT b.id FROM backups b JOIN services s ON s.id = b.service_id JOIN projects p ON p.id = s.project_id
+     WHERE p.server_id = $1 AND b.status = 'failed' AND b.created_at > now() - interval '1 day'`,
+    [serverId],
+  )
+  await Promise.all(failed.map(({ id }) => askAgent(serverId, 'removeBackup', { backupId: id })))
+}
+
 /** Avec `volume`, une archive de ce volume ; sinon l'export de la base. */
 export async function createBackup(service: Row, volume?: Row): Promise<string> {
   const { backup, maxMb } = await transaction(async (db) => {

@@ -55,9 +55,17 @@ function statusOf(error: FastifyError | HttpError): number {
 
 async function serveWeb(app: FastifyInstance) {
   const built = existsSync(WEB_ROOT)
-  if (built) await app.register(staticFiles, { root: WEB_ROOT })
+  if (built)
+    await app.register(staticFiles, {
+      root: WEB_ROOT,
+      preCompressed: true,
+      cacheControl: false,
+      // Les fichiers d'« assets » portent leur empreinte dans leur nom : ils ne changent jamais.
+      setHeaders: (reply, path) =>
+        reply.header('cache-control', path.includes('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'),
+    })
   app.setNotFoundHandler((req, reply) => {
-    const isPage = req.method === 'GET' && !/^\/(api|hooks|internal)\//.test(req.url)
+    const isPage = req.method === 'GET' && !/^\/(api|hooks|internal|assets)\//.test(req.url)
     return built && isPage ? reply.sendFile('index.html') : reply.code(404).send({ error: 'Introuvable' })
   })
 }

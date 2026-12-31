@@ -126,6 +126,31 @@ test('une version en échec est retirée avant de relancer la version en service
   assert.deepEqual(requests(), [{ method: 'setRunning', serviceId: 's', run: true, deploymentId: 'bon' }])
 })
 
+test('une ancienne version dont le retrait a été oublié est retirée', async () => {
+  const service = { id: 's', user_id: 'u', current_deployment: 'bon', desired: 'running', user_status: 'active', busy: 0 }
+  answer = (sql) => {
+    if (sql.includes('UPDATE servers')) return [{ id: 'srv' }]
+    if (sql.includes('FROM services s')) return [service]
+    if (sql.includes('id = ANY')) return [{ id: 'vieux', service_id: 's', status: 'replaced' }]
+    if (sql.includes('SELECT current_deployment')) return [{ current_deployment: 'bon' }]
+    if (sql.includes('image_kept')) return []
+    return [{ id: 'bon', user_id: 'u', server_id: 'srv', limits: {}, limit_overrides: {} }]
+  }
+  const socket = connect()
+  socket.receive(hello)
+  await sleep(30)
+  const box = (deploymentId: string) => ({ id: deploymentId, serviceId: 's', deploymentId, state: 'running' }) as any
+  containersByServer.set('srv', [box('bon'), box('vieux')])
+  const work = reconcileServer('srv')
+  await sleep(60)
+  for (const { id } of socket.sent) socket.receive({ t: 'res', id, ok: true })
+  await work
+  assert.deepEqual(
+    socket.sent.map(({ method, params }) => [method, params.keep]),
+    [['finish', 'bon']],
+  )
+})
+
 test('un appel en cours échoue quand l’agent est perdu', async () => {
   answer = () => [{ id: 'srv' }]
   const socket = connect()

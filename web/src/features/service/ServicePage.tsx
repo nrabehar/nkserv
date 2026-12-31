@@ -1,5 +1,5 @@
 import { TriangleAlert } from 'lucide-react'
-import type { ComponentType } from 'react'
+import { type ComponentType, lazy, Suspense } from 'react'
 import { api } from '@/api/client'
 import type { ServiceDetail } from '@/api/types'
 import { Loading } from '@/components/common/Loading'
@@ -16,10 +16,12 @@ import { DomainsTab } from './tabs/DomainsTab.tsx'
 import { EnvironmentTab } from './tabs/EnvironmentTab.tsx'
 import { LogsTab } from './tabs/LogsTab.tsx'
 import { GeneralTab } from './tabs/GeneralTab.tsx'
-import { MonitorTab } from './tabs/MonitorTab.tsx'
 import { SettingsTab } from './tabs/SettingsTab.tsx'
 import { TasksTab } from './tabs/TasksTab.tsx'
-import { TerminalTab } from './tabs/TerminalTab.tsx'
+
+// Les graphiques et le terminal pèsent plus que tout le reste de la page.
+const MonitorTab = lazy(() => import('./tabs/MonitorTab.tsx').then((m) => ({ default: m.MonitorTab })))
+const TerminalTab = lazy(() => import('./tabs/TerminalTab.tsx').then((m) => ({ default: m.TerminalTab })))
 
 export type TabProps = {
   service: ServiceDetail
@@ -69,7 +71,9 @@ export function ServicePage({ id, tab = '', item }: { id: string; tab?: string; 
       )}
       <SectionSwitch label={active.label} icon={active.icon} />
       {active.slug && <h2 className="hidden text-lg font-semibold tracking-tight md:block">{active.label}</h2>}
-      <Content service={service} reload={reload} save={save} item={item} />
+      <Suspense fallback={<Loading />}>
+        <Content service={service} reload={reload} save={save} item={item} />
+      </Suspense>
     </>
   )
 }

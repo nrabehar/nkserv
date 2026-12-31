@@ -1,11 +1,12 @@
 // Archive d'un volume, faite par un conteneur jetable sans réseau. Le volume n'est jamais exposé au serveur.
-import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, rm, stat } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { createReadStream } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { dockerApi, dockerRequest, ignoreMissing, readText, withQuery } from '../docker/client.ts'
 import { execInContainer } from '../docker/exec.ts'
 import { listContainers } from './containers.ts'
 import { backupPath, volumeName } from './names.ts'
+import { whileRestoring } from './restore-lock.ts'
+import { saveOutput } from './save-output.ts'
 
 const MB = 1048576
 const IMAGE = 'busybox:stable'
@@ -34,40 +35,15 @@ async function withHelper<T>(volumeId: string, writable: boolean, use: (containe
   }
 }
 
-export async function backupVolume(params: VolumeTarget & { maxMb: number }): Promise<{ sizeMb: number }> {
-  const file = backupPath(params.backupId)
-  await mkdir(dirname(file), { recursive: true })
-  const target = createWriteStream(file, { mode: 0o600 })
-  const abort = new AbortController()
-  let size = 0
-  let errors = ''
-  try {
-    const { code } = await withHelper(params.volumeId, false, (container) =>
-      execInContainer(container, ['tar', '-czf', '-', '-C', '/volume', '.'], {
-        signal: abort.signal,
-        onOut: (chunk, isError) => {
-          if (isError) return void (errors = (errors + chunk).slice(-500))
-          size += chunk.length
-          if (size > params.maxMb * MB) abort.abort(new Error('Sauvegarde arrêtée : quota de disque atteint'))
-          else target.write(Buffer.from(chunk))
-        },
-      }),
-    )
-    await new Promise<void>((resolve, reject) => {
-      target.on('error', reject)
-      target.end(resolve)
-    })
-    if (code || !size) throw new Error(`La sauvegarde a échoué : ${errors}`)
-    return { sizeMb: Math.ceil(size / MB) }
-  } catch (error) {
-    target.destroy()
-    await rm(file, { force: true })
-    throw error
-  }
-}
+export const backupVolume = (params: VolumeTarget & { maxMb: number }) =>
+  withHelper(params.volumeId, false, (container) =>
+    saveOutput(container, ['tar', '-czf', '-', '-C', '/volume', '.'], backupPath(params.backupId), params.maxMb),
+  )
 
 /** Le service est arrêté le temps de remplacer le contenu, puis relancé. */
-export async function restoreVolume(params: VolumeTarget) {
+export const restoreVolume = (params: VolumeTarget) => whileRestoring(params.serviceId, () => replaceContent(params))
+
+async function replaceContent(params: VolumeTarget) {
   const file = backupPath(params.backupId)
   const { size } = await stat(file)
   const running = await listContainers(params.serviceId, false)

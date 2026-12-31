@@ -156,6 +156,16 @@ export async function runDeployment(deployment: Row) {
   }
 }
 
+/** Le retrait a lieu quelques secondes après la bascule : un redémarrage de la plateforme entre les deux l'oublie. */
+export async function retireForgotten(service: Row) {
+  const deployment = await queryOne(
+    `SELECT d.*, p.limits, u.limit_overrides FROM deployments d JOIN users u ON u.id = d.user_id JOIN plans p ON p.id = u.plan_id
+     WHERE d.id = $1 AND d.finished_at < now() - interval '1 minute'`,
+    [service.current_deployment],
+  )
+  if (deployment) await retirePrevious(service, deployment)
+}
+
 /** Garde les dernières images pour le retour arrière et supprime les plus anciennes. */
 export async function retirePrevious(service: Row, deployment: Row) {
   const cur = await queryOne('SELECT current_deployment FROM services WHERE id = $1', [service.id])

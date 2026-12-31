@@ -8,7 +8,7 @@ import { findOwned, findShared } from '../../core/ownership.ts'
 import { badRequest, parseInteger, parseString } from '../../core/validation.ts'
 import { audit } from '../audit/audit.service.ts'
 import { askAgent } from '../servers/agent-hub.ts'
-import { getServerId } from '../services/service.helpers.ts'
+import { assertNoActiveDeployment, getServerId } from '../services/service.helpers.ts'
 import { BACKUP_ENGINES, backupTarget, createBackup, deleteBackup, signedUrl } from './backups.service.ts'
 
 export async function backupsRoutes(app: FastifyInstance) {
@@ -51,6 +51,7 @@ export async function backupsRoutes(app: FastifyInstance) {
   app.post<ApiRequest>('/api/backups/:id/restore', async (req) => {
     const { backup, service } = await ownBackup(req.params.id, req.user.id)
     if (backup.status !== 'done') badRequest('Sauvegarde inutilisable')
+    await assertNoActiveDeployment(service.id)
     await audit(req, 'sauvegarde.restaurer', backup.id)
     await askAgent(await getServerId(service), 'restore', {
       serviceId: service.id,

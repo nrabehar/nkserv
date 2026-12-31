@@ -2,7 +2,7 @@
 import { queryMany } from './core/database.ts'
 import { enforceSubscriptions } from './modules/billing/subscription.service.ts'
 import { ingestSamples } from './modules/billing/usage.ts'
-import { runScheduledBackups } from './modules/databases/backups.service.ts'
+import { discardFailedBackups, runScheduledBackups } from './modules/databases/backups.service.ts'
 import { wakeQueue } from './modules/deployments/deployment.queue.ts'
 import { cancelAbandoned } from './modules/deployments/deployment.service.ts'
 import { watchOutages } from './modules/notifications/outage-watch.ts'
@@ -50,6 +50,7 @@ export function startJobs(): () => void {
   agentEvents.on('online', (serverId) =>
     settled.set(serverId, cancelAbandoned(serverId).catch(logFailure('déploiements abandonnés'))),
   )
+  agentEvents.on('online', (serverId) => void discardFailedBackups(serverId).catch(logFailure('sauvegardes')))
   agentEvents.on('online', (serverId) => void applyLimitsToServer(serverId).catch(logFailure('plafonds')))
   agentEvents.on(
     'containers',
