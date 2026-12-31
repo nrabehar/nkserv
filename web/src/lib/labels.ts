@@ -87,6 +87,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'compte.stockage': 'Stockage des copies réglé',
   'sauvegarde.programmer': 'Sauvegardes programmées',
   'base.importer': 'Base importée',
+  'volume.importer': 'Volume importé',
   'compte.motdepasse': 'Mot de passe changé',
   'compte.2fa.activer': 'Double authentification activée',
   'compte.2fa.desactiver': 'Double authentification désactivée',

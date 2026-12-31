@@ -21,6 +21,7 @@
     "noUncheckedSideEffectImports": false
   },
   "include": [
+    "cli",
     "src",
     "scripts",
     "test"

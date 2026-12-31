@@ -9,7 +9,7 @@ import { followLogs } from './runtime/logs.ts'
 import { configureProxy } from './runtime/proxy-settings.ts'
 import { runTask } from './runtime/tasks.ts'
 import { openTerminal } from './runtime/terminal.ts'
-import { backupVolume, restoreVolume } from './runtime/volume-backups.ts'
+import { backupVolume, importVolume, restoreVolume } from './runtime/volume-backups.ts'
 import { volumeUsage } from './runtime/volumes.ts'
 
 export type StreamInput = { data?: string; cols?: number; rows?: number }
@@ -54,6 +54,7 @@ const operations: Record<string, (params: any, context: Context) => Promise<unkn
   uploadBackup,
   importChunk,
   importDatabase,
+  importVolume,
   runTask,
   containers: listInventory,
   accessLog,

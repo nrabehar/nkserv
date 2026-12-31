@@ -4,12 +4,10 @@ import { appendFile, mkdir, open, readdir, rm, stat, truncate } from 'node:fs/pr
 import { dirname, join } from 'node:path'
 import { execInContainer } from '../docker/exec.ts'
 import { findContainer } from './containers.ts'
-import { backupPath } from './names.ts'
+import { importPath } from './names.ts'
 
 const MB = 1048576
 const busy = new Set<string>()
-
-const importPath = (id: string) => backupPath(id).replace(/\.dump$/, '.import')
 
 /** Un envoi abandonné ne reste pas sur le disque. */
 async function sweep(directory: string) {
