@@ -378,10 +378,14 @@ function sharedFile(declared: unknown, name: string, kind: string): { file: stri
   return !file || /^[/~]/.test(file) ? badRequest(`Compose : ${kind}.${name} doit désigner un fichier du dépôt`) : { file }
 }
 
+/** Bases, caches, files de messages et courrier : ils ne parlent pas HTTP, un visiteur n'a rien à y faire. */
+const NOT_WEB = [21, 22, 25, 465, 587, 1433, 1521, 1883, 3306, 5432, 5433, 5672, 6379, 6432, 9042, 9092, 11211, 27017]
+
 /** Le conteneur qui reçoit les visiteurs, si rien n'est choisi : un port 80 publié, sinon un port publié, sinon un port. */
 export const frontUnit = (units: ComposeUnit[]): ComposeUnit | undefined => {
-  const published = units.filter((unit) => unit.published)
-  return published.find((unit) => unit.port === 80) ?? published[0] ?? units.find((unit) => unit.port)
+  const web = units.filter((unit) => unit.port && !NOT_WEB.includes(unit.port))
+  const published = web.filter((unit) => unit.published)
+  return published.find((unit) => unit.port === 80) ?? published[0] ?? web[0]
 }
 
 export function sortUnits<T extends { name: string; dependsOn: string[] }>(units: T[]): T[] {
