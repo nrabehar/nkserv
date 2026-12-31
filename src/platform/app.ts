@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { config } from './core/config.ts'
 import { HttpError } from './core/errors.ts'
 import { savedAddress } from './modules/settings/address.service.ts'
+import { isDirectAccess } from './modules/settings/direct-access.ts'
 import { registerRoutes } from './routes.ts'
 
 const WEB_ROOT = fileURLToPath(new URL('../../web/dist', import.meta.url))
@@ -26,7 +27,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Accès par adresse IP fermé : seul le domaine sert l'interface. Agents et proxy gardent leurs chemins.
   app.addHook('onRequest', async (req) => {
     const address = savedAddress()
-    if (address?.closeDirect && req.headers.host !== address.domain && !/^\/(agent|internal|health|hooks)\b/.test(req.url))
+    const origin = { url: req.url, host: req.headers.host, remote: req.socket.remoteAddress }
+    if (address?.closeDirect && isDirectAccess(origin, address.domain))
       throw new HttpError(403, `Ouvrez https://${address.domain}`)
   })
   app.addHook('onSend', async (_req, reply) => {
@@ -53,9 +55,17 @@ function statusOf(error: FastifyError | HttpError): number {
 
 async function serveWeb(app: FastifyInstance) {
   const built = existsSync(WEB_ROOT)
-  if (built) await app.register(staticFiles, { root: WEB_ROOT })
+  if (built)
+    await app.register(staticFiles, {
+      root: WEB_ROOT,
+      preCompressed: true,
+      cacheControl: false,
+      // Les fichiers d'« assets » portent leur empreinte dans leur nom : ils ne changent jamais.
+      setHeaders: (reply, path) =>
+        reply.header('cache-control', path.includes('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'),
+    })
   app.setNotFoundHandler((req, reply) => {
-    const isPage = req.method === 'GET' && !/^\/(api|hooks|internal)\//.test(req.url)
+    const isPage = req.method === 'GET' && !/^\/(api|hooks|internal|assets)\//.test(req.url)
     return built && isPage ? reply.sendFile('index.html') : reply.code(404).send({ error: 'Introuvable' })
   })
 }

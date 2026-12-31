@@ -1,5 +1,6 @@
 // GitHub et GitLab : lister les dépôts et poser le webhook.
-import { assertPublicUrl } from '../../core/outbound.ts'
+import { fetchPublicUrl } from '../../core/outbound.ts'
+import { HttpError } from '../../core/errors.ts'
 import { badRequest } from '../../core/validation.ts'
 import { installationRepositories } from './github-app.service.ts'
 
@@ -11,10 +12,8 @@ const apiBase = ({ provider, baseUrl }: Connection) =>
   provider === 'gitlab' ? `${baseUrl}/api/v4` : baseUrl === 'https://github.com' ? 'https://api.github.com' : `${baseUrl}/api/v3`
 
 async function call(connection: Connection, path: string, body?: unknown): Promise<any> {
-  const url = await assertPublicUrl(apiBase(connection) + path, 'Forge')
-  const response = await fetch(url, {
+  const response = await fetchPublicUrl(apiBase(connection) + path, 'Forge', {
     method: body ? 'POST' : 'GET',
-    redirect: 'manual',
     signal: AbortSignal.timeout(10_000),
     headers: {
       authorization: `Bearer ${connection.token}`,
@@ -23,7 +22,9 @@ async function call(connection: Connection, path: string, body?: unknown): Promi
       ...(body ? { 'content-type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-  }).catch(() => badRequest('Forge injoignable'))
+  }).catch((error) => {
+    throw error instanceof HttpError ? error : new HttpError(400, 'Forge injoignable')
+  })
   if (response.status === 401 || response.status === 403) badRequest('Jeton refusé, ou droits insuffisants')
   if (!response.ok) badRequest(`La forge a répondu ${response.status}`)
   return response.json()
@@ -34,11 +35,21 @@ export async function whoami(connection: Connection): Promise<string> {
   return String(user.login ?? user.username ?? badRequest('Réponse inattendue de la forge'))
 }
 
+async function allPages(connection: Connection, path: string): Promise<any[]> {
+  const rows: any[] = []
+  for (let page = 1; page <= 5; page++) {
+    const found = await call(connection, `${path}&page=${page}`)
+    rows.push(...found)
+    if (found.length < 100) break
+  }
+  return rows
+}
+
 export async function listRepositories(connection: Connection): Promise<Repository[]> {
   const github = connection.provider === 'github'
   const rows = connection.app
     ? await installationRepositories(connection.token)
-    : await call(
+    : await allPages(
         connection,
         github ? '/user/repos?per_page=100&sort=pushed' : '/projects?membership=true&per_page=100&order_by=last_activity_at',
       )

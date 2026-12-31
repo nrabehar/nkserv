@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { agentConfig } from '../config.ts'
 import { dockerApi, dockerRequest, ignoreMissing, readText, withQuery } from '../docker/client.ts'
+import { tlsPort } from './proxy.ts'
 import { BUILD_BRIDGE, egressRules, PROJECT_BRIDGE } from './egress-rules.ts'
 
 const HELPER = 'nkserv-firewall'
@@ -31,7 +32,7 @@ export async function applyEgressRules(): Promise<void> {
     const rules = egressRules({
       interfaces: await filteredInterfaces(),
       allow: agentConfig.egress.allow,
-      proxyPorts: [agentConfig.proxy.port, 443],
+      proxyPorts: [agentConfig.proxy.port, tlsPort(agentConfig.proxy.port)],
     })
     if (process.platform === 'linux') await promisify(execFile)('sh', ['-c', APPLY], { env: { ...process.env, RULES: rules } })
     else await applyFromHelper(rules)

@@ -1,87 +1,92 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
-@import '@fontsource-variable/geist';
+@import '@fontsource-variable/inter';
 @import '@fontsource-variable/geist-mono';
 
 @custom-variant dark (&:is(.dark *));
 
+/* Couleurs et cadres repris de Dokploy v0.32 (licence Apache 2.0), voir NOTICE à la racine. */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(0.985 0 0);
-  --foreground: oklch(0.17 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.17 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.17 0 0);
-  --primary: oklch(0.2 0 0);
-  --primary-foreground: oklch(0.98 0 0);
-  --secondary: oklch(0.955 0 0);
-  --secondary-foreground: oklch(0.2 0 0);
-  --muted: oklch(0.955 0 0);
-  --muted-foreground: oklch(0.49 0 0);
-  --accent: oklch(0.945 0 0);
-  --accent-foreground: oklch(0.2 0 0);
-  --destructive: oklch(0.55 0.21 27);
-  --border: oklch(0.915 0 0);
-  --input: oklch(0.9 0 0);
-  --ring: oklch(0.6 0.14 255);
-  --success: oklch(0.55 0.14 155);
-  --warning: oklch(0.6 0.13 70);
+  --radius: 0.5rem;
+  --background: #f1f1f0;
+  --foreground: #262626;
+  --card: #f6f6f5;
+  --card-foreground: #262626;
+  --card-head: #f2f2f1;
+  --card-hover: #ebebea;
+  --card-head-hover: #e7e7e6;
+  --popover: #f8f8f7;
+  --popover-foreground: #262626;
+  --primary: #2b2b2b;
+  --primary-foreground: #f8f8f7;
+  --secondary: #e5e5e4;
+  --secondary-foreground: #262626;
+  --muted: #e6e6e5;
+  --muted-foreground: #5c5c5c;
+  --accent: #e1e1e0;
+  --accent-foreground: #262626;
+  --destructive: #c9101a;
+  --border: #d8d8d6;
+  --input: #cdcdcb;
+  --field: rgb(255 255 255 / 0.6);
+  --ring: #8f8f8f;
+  --success: oklch(0.55 0.15 150);
+  --warning: oklch(0.58 0.13 75);
   /* Les services dans les jauges de capacité, distincts sans dépendre du seul rouge et vert. */
   --chart-1: oklch(0.55 0.18 258);
   --chart-2: oklch(0.68 0.13 195);
   --chart-3: oklch(0.6 0.18 310);
   --chart-4: oklch(0.72 0.14 80);
   --chart-5: oklch(0.62 0.15 15);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.3 0 0);
-  --sidebar-primary: oklch(0.2 0 0);
-  --sidebar-primary-foreground: oklch(0.98 0 0);
-  --sidebar-accent: oklch(0.94 0 0);
-  --sidebar-accent-foreground: oklch(0.17 0 0);
-  --sidebar-border: oklch(0.915 0 0);
-  --sidebar-ring: oklch(0.6 0.14 255);
+  --sidebar: #e8e8e7;
+  --sidebar-foreground: #262626;
+  --sidebar-accent: #dadad8;
+  --sidebar-accent-foreground: #262626;
+  --sidebar-border: #d8d8d6;
 }
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.13 0 0);
-  --foreground: oklch(0.96 0 0);
-  --card: oklch(0.17 0 0);
-  --card-foreground: oklch(0.96 0 0);
-  --popover: oklch(0.19 0 0);
-  --popover-foreground: oklch(0.96 0 0);
-  --primary: oklch(0.93 0 0);
-  --primary-foreground: oklch(0.17 0 0);
-  --secondary: oklch(0.25 0 0);
-  --secondary-foreground: oklch(0.96 0 0);
-  --muted: oklch(0.23 0 0);
-  --muted-foreground: oklch(0.7 0 0);
-  --accent: oklch(0.25 0 0);
-  --accent-foreground: oklch(0.96 0 0);
-  --destructive: oklch(0.7 0.18 25);
-  --border: oklch(1 0 0 / 11%);
-  --input: oklch(1 0 0 / 15%);
-  --success: oklch(0.75 0.15 155);
-  --warning: oklch(0.8 0.13 80);
+  --background: #181818;
+  --foreground: #ededed;
+  --card: #1f1f1f;
+  --card-foreground: #ededed;
+  --card-head: #1c1c1c;
+  --card-hover: #262626;
+  --card-head-hover: #232323;
+  --popover: #222222;
+  --popover-foreground: #ededed;
+  --primary: #ededed;
+  --primary-foreground: #181818;
+  --secondary: #2a2a2a;
+  --secondary-foreground: #ededed;
+  --muted: #262626;
+  --muted-foreground: #a6a6a6;
+  --accent: #2a2a2a;
+  --accent-foreground: #ededed;
+  --destructive: #fb2c36;
+  --border: #303030;
+  --input: #3a3a3a;
+  --field: rgb(255 255 255 / 0.04);
+  --ring: #666666;
+  --success: oklch(0.72 0.19 149);
+  --warning: oklch(0.85 0.17 92);
   --chart-1: oklch(0.68 0.16 258);
   --chart-2: oklch(0.76 0.12 195);
   --chart-3: oklch(0.72 0.16 310);
   --chart-4: oklch(0.82 0.13 80);
   --chart-5: oklch(0.72 0.14 15);
-  --sidebar: oklch(0.15 0 0);
-  --sidebar-foreground: oklch(0.8 0 0);
-  --sidebar-primary: oklch(0.93 0 0);
-  --sidebar-primary-foreground: oklch(0.17 0 0);
-  --sidebar-accent: oklch(0.23 0 0);
-  --sidebar-accent-foreground: oklch(0.96 0 0);
-  --sidebar-border: oklch(1 0 0 / 9%);
+  --sidebar: #121212;
+  --sidebar-foreground: #ededed;
+  --sidebar-accent: #242424;
+  --sidebar-accent-foreground: #ededed;
+  --sidebar-border: #2a2a2a;
 }
 
 @theme inline {
-  --font-sans: 'Geist Variable', system-ui, sans-serif;
-  --font-heading: 'Geist Variable', system-ui, sans-serif;
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+  --font-heading: 'Inter Variable', system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, Consolas, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -110,12 +115,9 @@
   --color-chart-5: var(--chart-5);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -128,11 +130,62 @@
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
   }
   button:not(:disabled),
   [role='button']:not(:disabled) {
     cursor: pointer;
   }
+}
+
+@utility app-label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+/* Une carte. `app-stack` l'entoure quand elle a un titre, et trace alors le cadre des deux. */
+@utility app-sheet {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+}
+@utility app-stack {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--muted) 70%, var(--background));
+}
+.app-stack:has(> .app-sheet) {
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+}
+.app-stack > .app-sheet {
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.app-stack:has(> .app-sheet) > :first-child:not(.app-sheet) {
+  border-bottom: 1px solid var(--border);
+  border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0;
+  background: var(--card-head);
+}
+.app-stack-hover:hover {
+  --card: var(--card-hover);
+  --card-head: var(--card-head-hover);
+}
+
+:is(input[data-slot='input'], textarea[data-slot='textarea'], [data-slot='select-trigger'], .app-field) {
+  border-color: var(--input);
+  background-color: var(--field);
+  border-radius: 8px;
+  font-size: 13.5px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -152,4 +205,62 @@
 /* xterm peint son fond en noir pur : on l’aligne sur le cadre. */
 .xterm .xterm-viewport {
   background-color: #0a0a0a !important;
+}
+
+/* Une carte du tableau : sa couleur dit son état. */
+.app-state-idle {
+  --state: var(--muted-foreground);
+}
+.app-state-running {
+  --state: var(--success);
+}
+.app-state-deploying {
+  --state: var(--warning);
+}
+.app-state-failed {
+  --state: var(--destructive);
+}
+@property --sweep {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes app-sweep {
+  to {
+    --sweep: 360deg;
+  }
+}
+@utility app-node {
+  border: 1px solid color-mix(in srgb, var(--state) 30%, var(--border));
+  background: color-mix(in srgb, var(--state) 8%, var(--card));
+  transition:
+    border-color 500ms,
+    background-color 500ms;
+  &:hover {
+    background: color-mix(in srgb, var(--state) 14%, var(--card-hover));
+  }
+  &[data-selected='true'] {
+    border-color: color-mix(in srgb, var(--state) 65%, var(--border));
+    background: color-mix(in srgb, var(--state) 18%, var(--card));
+  }
+  /* Une lueur fait le tour pendant une action. */
+  &[data-busy='true']::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    padding: 1.5px;
+    border-radius: inherit;
+    background: conic-gradient(from var(--sweep), transparent 65%, var(--state) 95%, transparent);
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    pointer-events: none;
+    @media (prefers-reduced-motion: no-preference) {
+      animation: app-sweep 2.4s linear infinite;
+    }
+  }
+}
+.app-dots {
+  background-image: radial-gradient(color-mix(in srgb, var(--foreground) 24%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
 }

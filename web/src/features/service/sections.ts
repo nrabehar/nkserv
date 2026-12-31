@@ -1,44 +1,40 @@
-import {
-  Box,
-  Clock,
-  Gauge,
-  Globe,
-  HardDrive,
-  KeyRound,
-  type LucideIcon,
-  Rocket,
-  ScrollText,
-  SlidersHorizontal,
-  SquareTerminal,
-} from 'lucide-react'
-import type { Access, ServiceKind } from '@/api/types'
+import type { Access, ServiceDetail, ServiceKind } from '@/api/types'
 
-export type Section = { slug: string; label: string; icon: LucideIcon; needs?: 'write' | 'owner' }
+export type Section = {
+  slug: string
+  label: string
+  /** Ouvert par un bouton de l'en-tête, pas par un onglet. */
+  button?: boolean
+  needs?: 'write' | 'owner'
+  only?: ServiceKind[]
+}
 
-export const SERVICE_SECTIONS: { label: string; sections: Section[] }[] = [
-  {
-    label: 'Suivre',
-    sections: [
-      { slug: '', label: 'Général', icon: Box },
-      { slug: 'surveillance', label: 'Surveillance', icon: Gauge },
-      { slug: 'deploiements', label: 'Déploiements', icon: Rocket },
-      { slug: 'journaux', label: 'Journaux', icon: ScrollText },
-      { slug: 'terminal', label: 'Terminal', icon: SquareTerminal, needs: 'write' },
-    ],
-  },
-  {
-    label: 'Configurer',
-    sections: [
-      { slug: 'variables', label: 'Variables', icon: KeyRound, needs: 'write' },
-      { slug: 'domaines', label: 'Domaines', icon: Globe },
-      { slug: 'donnees', label: 'Données', icon: HardDrive },
-      { slug: 'taches', label: 'Automatisation', icon: Clock },
-      { slug: 'reglages', label: 'Réglages', icon: SlidersHorizontal, needs: 'owner' },
-    ],
-  },
+const WEB: ServiceKind[] = ['git', 'image', 'compose']
+
+/** Les onglets d'un service. « Général » réunit les réglages. */
+export const TABS: Section[] = [
+  { slug: '', label: 'Général' },
+  { slug: 'deploiements', label: 'Déploiements' },
+  { slug: 'journaux', label: 'Journaux' },
+  { slug: 'surveillance', label: 'Surveillance' },
+  { slug: 'variables', label: 'Environnement', needs: 'write' },
+  { slug: 'terminal', label: 'Terminal', needs: 'write', button: true },
 ]
 
-/** Une base de données n'a pas d'adresse publique. */
-export const allows = ({ access, kind }: { access: Access; kind: ServiceKind }, section: Section) =>
-  !(section.slug === 'domaines' && kind === 'database') &&
-  (!section.needs || (section.needs === 'write' ? access !== 'viewer' : access === 'owner'))
+/** Les parties de « Général », dans l'ordre ; chacune a son adresse. */
+export const SETTINGS: Section[] = [
+  { slug: 'source', label: 'Source', needs: 'owner', only: WEB },
+  { slug: 'construction', label: 'Construction', needs: 'owner', only: ['git'] },
+  { slug: 'connexion', label: 'Connexion', needs: 'write', only: ['database'] },
+  { slug: 'domaines', label: 'Réseau', only: WEB },
+  { slug: 'donnees', label: 'Volumes et sauvegardes' },
+  { slug: 'fichiers', label: 'Fichiers', needs: 'write', only: WEB },
+  { slug: 'taches', label: 'Tâches planifiées' },
+  { slug: 'reglages', label: 'Ressources et veille', needs: 'owner' },
+]
+
+const permits = (access: Access, needs: Section['needs']) =>
+  !needs || (needs === 'write' ? access !== 'viewer' : access === 'owner')
+
+export const allows = ({ access, kind }: Pick<ServiceDetail, 'access' | 'kind'>, { needs, only }: Section) =>
+  permits(access, needs) && (!only || only.includes(kind))

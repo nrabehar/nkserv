@@ -1,15 +1,29 @@
 // Liste fermée des opérations que la plateforme peut demander.
+import { readRepository } from './build/repository.ts'
 import { send } from './connection.ts'
 import { createBackup, removeBackup, restoreBackup, uploadBackup } from './runtime/backups.ts'
+import {
+  dokployArchive,
+  dokployCertificates,
+  dokployCopyDatabase,
+  dokployCopyVolume,
+  dokployKeepImage,
+  dokployMeasure,
+  dokployRead,
+  dokployRemove,
+  dokployStart,
+  dokployState,
+  dokployStop,
+} from './runtime/dokploy.ts'
 import { importChunk, importDatabase } from './runtime/database-import.ts'
 import { removeNetwork, removeService, restartService, setServiceRunning } from './runtime/containers.ts'
-import { applyLimits, cancelDeploy, deploy, finishDeploy } from './runtime/deploy.ts'
+import { applyLimits, cancelDeploy, deploy, finishDeploy, removeDeployment } from './runtime/deploy.ts'
 import { accessLog, cleanup, diskUsage, listInventory, restartProxy } from './runtime/inventory.ts'
 import { followLogs } from './runtime/logs.ts'
 import { configureProxy } from './runtime/proxy-settings.ts'
 import { runTask } from './runtime/tasks.ts'
 import { openTerminal } from './runtime/terminal.ts'
-import { backupVolume, restoreVolume } from './runtime/volume-backups.ts'
+import { backupVolume, importVolume, restoreVolume } from './runtime/volume-backups.ts'
 import { volumeUsage } from './runtime/volumes.ts'
 
 export type StreamInput = { data?: string; cols?: number; rows?: number }
@@ -44,6 +58,7 @@ const operations: Record<string, (params: any, context: Context) => Promise<unkn
   setRunning: setServiceRunning,
   restart: restartService,
   removeService,
+  removeDeployment,
   removeNetwork,
   applyLimits,
   volumeUsage,
@@ -53,7 +68,9 @@ const operations: Record<string, (params: any, context: Context) => Promise<unkn
   uploadBackup,
   importChunk,
   importDatabase,
+  importVolume,
   runTask,
+  readRepository,
   containers: listInventory,
   accessLog,
   diskUsage,
@@ -61,6 +78,17 @@ const operations: Record<string, (params: any, context: Context) => Promise<unkn
   restartProxy,
   logs: streamLogs,
   terminal: streamTerminal,
+  dokployState,
+  dokployRead: (params, { emit }) => dokployRead(params, emit),
+  dokployMeasure,
+  dokployCopyVolume,
+  dokployCopyDatabase,
+  dokployKeepImage,
+  dokployCertificates,
+  dokployArchive,
+  dokployStop,
+  dokployStart,
+  dokployRemove,
   stopStream: async (params) => streams.get(params.id)?.stop(),
 }
 

@@ -1,4 +1,4 @@
-import { Dices } from 'lucide-react'
+import { ChevronRight, Dices } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '@/api/client'
 import type { Domain } from '@/api/types'
@@ -14,7 +14,7 @@ type Props = Pick<TabProps, 'service' | 'reload'> & { domain?: Domain; done: () 
 export function DomainForm({ service, reload, domain, done }: Props) {
   const { targets } = service
   const [hostname, setHostname] = useState('')
-  const front = targets.find((target) => target.port) ?? targets[0]
+  const front = targets.find((target) => target.front) ?? targets[0]
   const [unit, setUnit] = useState(domain?.unit ?? front?.name ?? service.name)
   const portOf = (name: string) => (targets.length ? targets.find((target) => target.name === name)?.port : service.config.port)
   // Le champ montre toujours le port qui recevra les visiteurs.
@@ -45,29 +45,10 @@ export function DomainForm({ service, reload, domain, done }: Props) {
         await reload()
       }}
     >
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]">
-        <SelectInput
-          label="Conteneur qui reçoit les visiteurs"
-          options={
-            targets.length
-              ? targets.map((target) => ({ value: target.name, label: target.name }))
-              : [{ value: service.name, label: service.name }]
-          }
-          value={unit}
-          onValueChange={choose}
-        />
-        <TextInput
-          label="Son port"
-          inputMode="numeric"
-          value={port}
-          placeholder="3000"
-          onChange={(event) => setPort(event.target.value.replace(/\D/g, '').slice(0, 5))}
-          required
-        />
-      </div>
       {!domain && (
         <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-2">
           <TextInput
+            autoFocus
             label="Nom de domaine"
             placeholder="www.exemple.com"
             value={hostname}
@@ -85,20 +66,47 @@ export function DomainForm({ service, reload, domain, done }: Props) {
           </Button>
         </div>
       )}
-      <TextInput label="Chemin" name="path" defaultValue={domain?.path ?? '/'} />
-      <TextInput
-        label="Chemin interne"
-        name="internalPath"
-        defaultValue={domain?.internalPath ?? '/'}
-        hint="Le chemin où l'application attend les requêtes."
-      />
-      <SwitchInput
-        label="Retirer le chemin public"
-        hint="/api/clients arrive à l'application comme /clients."
-        checked={stripPath}
-        onCheckedChange={setStripPath}
-      />
-      <SwitchInput label="HTTPS" hint="Certificat obtenu et renouvelé seul." checked={https} onCheckedChange={setHttps} />
+      {targets.length > 1 && (
+        <SelectInput
+          label="Conteneur qui reçoit les visiteurs"
+          options={targets.map((target) => ({ value: target.name, label: target.name }))}
+          value={unit}
+          onValueChange={choose}
+        />
+      )}
+      <details className="group rounded-lg border" open={!!domain || !port}>
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium">
+          <ChevronRight className="text-muted-foreground size-4 transition-transform group-open:rotate-90" />
+          Avancé
+          <span className="text-muted-foreground ml-auto text-xs font-normal">
+            {[port && `Port ${port}`, https ? 'HTTPS' : 'HTTP'].filter(Boolean).join(' · ')}
+          </span>
+        </summary>
+        <div className="grid gap-4 border-t p-3">
+          <TextInput
+            label="Port du conteneur"
+            inputMode="numeric"
+            value={port}
+            placeholder="3000"
+            onChange={(event) => setPort(event.target.value.replace(/\D/g, '').slice(0, 5))}
+            required
+          />
+          <TextInput label="Chemin" name="path" defaultValue={domain?.path ?? '/'} />
+          <TextInput
+            label="Chemin interne"
+            name="internalPath"
+            defaultValue={domain?.internalPath ?? '/'}
+            hint="Le chemin où l'application attend les requêtes."
+          />
+          <SwitchInput
+            label="Retirer le chemin public"
+            hint="/api/clients arrive à l'application comme /clients."
+            checked={stripPath}
+            onCheckedChange={setStripPath}
+          />
+          <SwitchInput label="HTTPS" hint="Certificat obtenu et renouvelé seul." checked={https} onCheckedChange={setHttps} />
+        </div>
+      </details>
       <SubmitButton className="justify-self-end">{domain ? 'Enregistrer' : 'Ajouter'}</SubmitButton>
     </Form>
   )

@@ -4,12 +4,10 @@ import { appendFile, mkdir, open, readdir, rm, stat, truncate } from 'node:fs/pr
 import { dirname, join } from 'node:path'
 import { execInContainer } from '../docker/exec.ts'
 import { findContainer } from './containers.ts'
-import { backupPath } from './names.ts'
+import { importPath } from './names.ts'
 
 const MB = 1048576
 const busy = new Set<string>()
-
-const importPath = (id: string) => backupPath(id).replace(/\.dump$/, '.import')
 
 /** Un envoi abandonné ne reste pas sur le disque. */
 async function sweep(directory: string) {
@@ -112,6 +110,21 @@ function fromFile(engine: string, head: Buffer): string {
   return `${read} | MYSQL_PWD="$${root}" ${client} -uroot app`
 }
 
+/** Au premier démarrage, une base répond en local, puis redémarre : elle n'est prête qu'une fois sur le réseau. */
+const READY: Record<string, string> = {
+  postgres: 'pg_isready -q -h 127.0.0.1 -U postgres',
+  mysql: 'mysqladmin -h127.0.0.1 ping',
+  mariadb: 'mariadb-admin -h127.0.0.1 ping',
+  mongodb:
+    'mongosh --quiet -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.adminCommand({ping:1})"',
+}
+async function waitReady(container: string, engine: string) {
+  const check = `${READY[engine]} >/dev/null 2>&1`
+  const script = `for i in $(seq 60); do ${check} && sleep 1 && ${check} && exit 0; sleep 2; done; exit 1`
+  const { code } = await execInContainer(container, ['sh', '-c', script])
+  if (code) throw new Error('La base n’est pas prête : réessayer dans un instant')
+}
+
 export async function importDatabase(params: { serviceId: string; engine: string; importId?: string; url?: string }) {
   if (!['postgres', 'mysql', 'mariadb', 'mongodb'].includes(params.engine)) throw new Error('Moteur sans import')
   if (busy.has(params.serviceId)) throw new Error('Un import est déjà en cours')
@@ -119,6 +132,7 @@ export async function importDatabase(params: { serviceId: string; engine: string
   const file = params.importId ? importPath(params.importId) : undefined
   try {
     const container = await findContainer(params.serviceId)
+    await waitReady(container, params.engine)
     let result
     if (file) {
       const head = Buffer.alloc(5)

@@ -14,6 +14,7 @@ import { consoleRoutes, serverMaintenanceRoutes } from './modules/console/consol
 import { activityRoutes } from './modules/activity/activity.routes.ts'
 import { backupsRoutes } from './modules/databases/backups.routes.ts'
 import { deploymentsRoutes } from './modules/deployments/deployments.routes.ts'
+import { dokployRoutes } from './modules/dokploy/dokploy.routes.ts'
 import { domainsRoutes } from './modules/domains/domains.routes.ts'
 import { proxyRoutes } from './modules/domains/proxy.routes.ts'
 import { metricsRoutes } from './modules/metrics/metrics.routes.ts'
@@ -27,6 +28,9 @@ import { projectEnvRoutes } from './modules/projects/project-env.routes.ts'
 import { githubLoginRoutes } from './modules/auth/github.routes.ts'
 import { registriesRoutes } from './modules/account/registries.routes.ts'
 import { sleepRoutes } from './modules/services/sleep.routes.ts'
+import { filesRoutes } from './modules/services/files.routes.ts'
+import { linkRoutes } from './modules/services/link.routes.ts'
+import { composeRoutes } from './modules/services/compose.routes.ts'
 import { copyRoutes } from './modules/services/copy.routes.ts'
 import { trafficRoutes } from './modules/domains/traffic.routes.ts'
 import { projectsRoutes } from './modules/projects/projects.routes.ts'
@@ -58,6 +62,9 @@ const privateModules = [
   membersRoutes,
   registriesRoutes,
   copyRoutes,
+  filesRoutes,
+  composeRoutes,
+  linkRoutes,
   sleepRoutes,
   trafficRoutes,
   projectEnvRoutes,
@@ -74,6 +81,7 @@ const privateModules = [
   adminPaymentRoutes,
   adminRoutes,
   updateRoutes,
+  dokployRoutes,
   addressRoutes,
   alertsRoutes,
   metricsRoutes,

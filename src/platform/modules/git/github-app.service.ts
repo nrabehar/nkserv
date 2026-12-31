@@ -34,6 +34,11 @@ export async function githubApp(): Promise<GithubApp | null> {
   return { ...rest, ...JSON.parse(decrypt(sealed)) }
 }
 
+/** Les clés propres à une connexion reprise d'ailleurs. */
+export type OwnApp = { clientId: string; clientSecret: string; privateKey: string; webhookSecret: string | null }
+export const readOwnApp = (sealed: string | null | undefined): OwnApp | undefined =>
+  sealed ? JSON.parse(decrypt(sealed)) : undefined
+
 async function requireApp(): Promise<GithubApp> {
   return (await githubApp()) ?? badRequest('L’application GitHub n’est pas encore créée')
 }
@@ -61,14 +66,28 @@ export async function registerApp(code: string): Promise<void> {
 }
 
 /** Jeton d'une heure. Avec un dépôt, il ne peut que lire ce dépôt : il part chez l'agent qui construit. */
-export async function installationToken(installationId: string | number, repository?: string): Promise<string> {
-  const app = await requireApp()
+export async function installationToken(installationId: string | number, repository?: string, own?: OwnApp): Promise<string> {
+  const app = own ?? (await requireApp())
   const answer = await github(`/app/installations/${Number(installationId)}/access_tokens`, {
     token: appJwt(app.clientId, app.privateKey, Date.now()),
     method: 'POST',
     body: repository ? { repositories: [repository.split('/').at(-1)], permissions: { contents: 'read' } } : undefined,
   })
   return String(answer.token)
+}
+
+const signed = (app: OwnApp) => ({ token: appJwt(app.clientId, app.privateKey, Date.now()) })
+
+/** Le compte GitHub sur lequel l'application est installée. */
+export async function installationLogin(app: OwnApp, installationId: string | number): Promise<string> {
+  return String((await github(`/app/installations/${Number(installationId)}`, signed(app))).account.login)
+}
+
+/** Change l'adresse que GitHub prévient à chaque push, et rend l'ancienne. */
+export async function moveWebhook(app: OwnApp, url: string): Promise<string> {
+  const before = await github('/app/hook/config', signed(app))
+  await github('/app/hook/config', { ...signed(app), method: 'PATCH', body: { url, content_type: 'json' } })
+  return String(before.url ?? '')
 }
 
 export async function installationRepositories(token: string): Promise<any[]> {
@@ -130,7 +149,7 @@ export async function linkInstallations(code: string, userId: string): Promise<n
     await queryOne(
       `INSERT INTO git_connections(user_id, provider, base_url, login, installation_id) VALUES ($1,'github',$2,$3,$4)
        ON CONFLICT (user_id, provider, base_url, login)
-       DO UPDATE SET installation_id = EXCLUDED.installation_id, token_enc = NULL RETURNING id`,
+       DO UPDATE SET installation_id = EXCLUDED.installation_id, token_enc = NULL, app_enc = NULL RETURNING id`,
       [userId, webUrl(), installation.account.login, installation.id],
     )
     linked++

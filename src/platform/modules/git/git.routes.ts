@@ -38,7 +38,7 @@ export async function gitRoutes(app: FastifyInstance) {
     const login = await whoami(connection)
     const row = await queryOne(
       `INSERT INTO git_connections(user_id, provider, base_url, login, token_enc) VALUES ($1,$2,$3,$4,$5)
-       ON CONFLICT (user_id, provider, base_url, login) DO UPDATE SET token_enc = EXCLUDED.token_enc, installation_id = NULL RETURNING id`,
+       ON CONFLICT (user_id, provider, base_url, login) DO UPDATE SET token_enc = EXCLUDED.token_enc, installation_id = NULL, app_enc = NULL RETURNING id`,
       [req.user.id, provider, connection.baseUrl, login, encrypt(connection.token)],
     )
     await audit(req, 'forge.connecter', row!.id)

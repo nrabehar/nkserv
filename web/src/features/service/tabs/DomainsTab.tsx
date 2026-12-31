@@ -7,7 +7,6 @@ import { DialogButton } from '@/components/common/DialogButton'
 import { byText, ListView } from '@/components/common/ListView'
 import { FileButton } from '@/components/common/FileButton'
 import { Form, SubmitButton, TextArea } from '@/components/common/Form'
-import { SecretValue } from '@/components/common/SecretValue'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -16,8 +15,9 @@ import { formatDate } from '@/lib/format'
 import type { TabProps } from '../ServicePage.tsx'
 import { SettingList } from '@/components/common/SettingRow'
 import { AddDomainButton } from './AddDomainButton.tsx'
+import { DnsSteps } from './DnsSteps.tsx'
 import { DomainForm } from './DomainDialog.tsx'
-import { Maintenance, Protection } from './VisitorOptions.tsx'
+import { Maintenance, Protection, Redirects } from './VisitorOptions.tsx'
 
 export function DomainsTab({ service, reload }: TabProps) {
   return (
@@ -34,7 +34,7 @@ export function DomainsTab({ service, reload }: TabProps) {
           title: "Ce service n'a pas d'adresse publique",
           description: service.configured
             ? undefined
-            : "Enregistrez d'abord la source dans « Général » : le domaine doit mener à un conteneur connu.",
+            : 'Une adresse sera créée dès que la source est choisie. Vous pourrez y ajouter votre domaine.',
         }}
         actions={<AddDomainButton service={service} reload={reload} />}
         filters={[
@@ -50,7 +50,7 @@ export function DomainsTab({ service, reload }: TabProps) {
         sorts={[{ label: 'Par adresse', compare: byText((domain) => domain.hostname) }]}
       >
         {(shown) => (
-          <ul className="grid gap-3 p-px lg:grid-cols-2 2xl:grid-cols-3">
+          <ul className="grid gap-3 p-px @3xl:grid-cols-2 @7xl:grid-cols-3">
             {shown.map((domain) => (
               <DomainCard key={domain.id} domain={domain} service={service} reload={reload} />
             ))}
@@ -62,6 +62,7 @@ export function DomainsTab({ service, reload }: TabProps) {
           <h2 className="pt-2 text-sm font-medium">Accès des visiteurs</h2>
           <SettingList>
             <Maintenance service={service} reload={reload} />
+            <Redirects service={service} reload={reload} />
             {service.protection !== undefined && <Protection service={service} reload={reload} />}
           </SettingList>
         </>
@@ -174,15 +175,7 @@ function DomainCard({ domain, service, reload }: RowProps) {
           </Button>
         </div>
       )}
-      {domain.record && (
-        <div className="bg-muted/40 grid gap-2 rounded-lg border p-3 text-sm">
-          <p>Chez votre fournisseur DNS, créez un enregistrement TXT, puis cliquez sur « Vérifier ».</p>
-          <span className="text-muted-foreground text-xs">Nom</span>
-          <SecretValue value={domain.record.name} label="Nom de l'enregistrement" />
-          <span className="text-muted-foreground text-xs">Valeur</span>
-          <SecretValue value={domain.record.value} label="Valeur de l'enregistrement" />
-        </div>
-      )}
+      {owner && !domain.platform && <DnsSteps domain={domain} reload={reload} />}
     </li>
   )
 }

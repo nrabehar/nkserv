@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { ApiClient } from '../support/api-client.ts'
@@ -33,7 +34,13 @@ export function publicationScenario(stack: Stack, app: { id: string; host: strin
     assert.equal(HostConfig.NanoCpus, 0.25e9)
     assert.equal(HostConfig.Privileged, false)
     assert.match(HostConfig.CgroupParent, /nkserv/)
-    const read = (file: string) => docker('exec', 'nkserv-cgroup', 'cat', `/sys/fs/cgroup${HostConfig.CgroupParent}/${file}`)
+    const parent: string = HostConfig.CgroupParent
+    const directory = `/sys/fs/cgroup${parent.endsWith('.slice') ? `/nkserv.slice/${parent}` : parent}`
+    // Docker Desktop : le noyau est dans une machine virtuelle, l'agent y garde un conteneur témoin.
+    const read = (file: string) =>
+      process.platform === 'linux'
+        ? readFileSync(`${directory}/${file}`, 'utf8').trim()
+        : docker('exec', 'nkserv-cgroup', 'cat', `${directory}/${file}`)
     await waitFor('plafond', async () => Number(read('memory.max')) === stack.limits.memoryMb * MB, 15_000)
     assert.equal(read('cpu.max'), `${stack.limits.cpu * 100_000} 100000`)
   })

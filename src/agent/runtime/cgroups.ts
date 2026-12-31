@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { type Limits } from '../../shared/types.ts'
-import { dockerApi, dockerRequest, ignoreMissing, readText } from '../docker/client.ts'
+import { dockerApi, ignoreMissing } from '../docker/client.ts'
+import { ensureImage } from '../docker/ensure-image.ts'
 import { execInContainer } from '../docker/exec.ts'
 
 const HELPER = 'nkserv-cgroup'
@@ -34,14 +35,6 @@ export async function initCgroups(): Promise<Record<string, unknown>> {
     await dockerApi('POST', `/containers/${HELPER}/start`)
   }
   return info
-}
-
-async function ensureImage(image: string) {
-  try {
-    await dockerApi('GET', `/images/${image}/json`)
-  } catch {
-    await readText(await dockerRequest('POST', `/images/create?fromImage=${encodeURIComponent(image)}`))
-  }
 }
 
 const cgroupNames = (kind: 'apps' | 'build', userId: string) => {

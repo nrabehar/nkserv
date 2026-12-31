@@ -1,6 +1,7 @@
 import { cn } from 'cn'
 import { ChevronDown, Database, Eye, EyeOff, KeyRound, Plus, Upload } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
+import { databaseVariable } from '../../../../src/shared/database-variable.ts'
 import { api } from '@/api/client'
 import type { ServiceDetail } from '@/api/types'
 import { Button } from '@/components/ui/button'
@@ -13,7 +14,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { envError, maskEnv, parseEnv, upsertEnv } from '@/lib/env-file'
 import { notifyError, runAction } from '@/lib/feedback'
-import { randomSecret, slugify } from '@/lib/suggest'
+import { randomSecret } from '@/lib/suggest'
 
 const COMMON = ['NODE_ENV=production', 'LOG_LEVEL=info', 'TZ=Indian/Antananarivo']
 const SECRETS = ['SECRET_KEY', 'SESSION_SECRET', 'API_KEY']
@@ -49,11 +50,9 @@ export function EnvEditor({ value, onChange, databases = [], actions, fill }: Pr
   }
   const connect = (database: { id: string; name: string }) =>
     runAction(async () => {
-      const { connection } = await api.get<ServiceDetail>(`/services/${database.id}`)
+      const { connection, config } = await api.get<ServiceDetail>(`/services/${database.id}`)
       if (!connection) throw new Error(`${database.name} n'a pas encore d'adresse de connexion`)
-      const taken = /^DATABASE_URL=/m.test(value)
-      const name = taken ? `${slugify(database.name).replace(/-/g, '_').toUpperCase()}_URL` : 'DATABASE_URL'
-      onChange(upsertEnv(value, name, connection))
+      onChange(upsertEnv(value, databaseVariable(config.engine, database.name, parseEnv(value), connection), connection))
     })
   const insertSecret = () => {
     const field = area.current

@@ -26,7 +26,12 @@ export type Me = {
 
 export type ServiceKind = 'git' | 'image' | 'compose' | 'database'
 export type ServiceConfig = Partial<
-  Record<'url' | 'branch' | 'root' | 'mode' | 'dockerfile' | 'image' | 'engine' | 'healthPath', string> & { port: number }
+  Record<
+    'url' | 'branch' | 'root' | 'mode' | 'dockerfile' | 'image' | 'engine' | 'version' | 'healthPath' | 'composePath',
+    string
+  > & {
+    port: number
+  }
 >
 export type ServiceSummary = {
   id: string
@@ -54,6 +59,10 @@ export type ServiceSummary = {
 }
 export type ServiceCardData = ServiceSummary & {
   url: string | null
+  /** Chemins des volumes dans le conteneur. */
+  volumes: string[]
+  /** Services du même environnement dont ses variables donnent l'adresse. */
+  uses: string[]
   lastDeployment: { status: string; trigger: string; error: string | null; createdAt: string } | null
 }
 /** Rôle de la personne connectée sur un projet ou un service. */
@@ -128,15 +137,19 @@ export type ServiceDetail = ServiceSummary & {
     cpuUsed: number
   } | null
   /** `null` : site ouvert à tous ; absent pour un lecteur. */
+  redirects: { from: string; to: string; permanent: boolean }[]
   protection?: { user: string; password: string } | null
   env: Record<string, string>
   compose?: string
   connection?: string
   hasGitToken: boolean
+  /** Compte GitHub connecté dont vient le dépôt. */
+  connectionId: string | null
+  pushAnnounced: boolean
   hook?: { url: string; secret: string }
   domains: Domain[]
   /** Conteneurs d'un fichier Compose et leur port déclaré. */
-  targets: { name: string; port: number | null }[]
+  targets: { name: string; port: number | null; front: boolean }[]
   volumes: Volume[]
   backups: Backup[]
   deployments: Deployment[]

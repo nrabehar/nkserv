@@ -1,5 +1,5 @@
 import http from 'node:http'
-import type { Duplex, Readable } from 'node:stream'
+import type { Duplex, Readable, Writable } from 'node:stream'
 import { dockerApi, DockerError, readText, socketPath, API_VERSION } from './client.ts'
 import { demuxStream } from './streams.ts'
 
@@ -60,14 +60,20 @@ export async function openExec(
 export async function execInContainer(
   container: string,
   cmd: string[],
-  options: ExecOpts & { input?: Readable; onOut?: (chunk: Buffer, err: boolean) => void } = {},
+  options: ExecOpts & { input?: Readable; output?: Writable; onOut?: (chunk: Buffer, err: boolean) => void } = {},
 ): Promise<{ code: number; out: string; err: string }> {
   options.signal?.throwIfAborted()
   const { id, socket, head } = await openExec(container, cmd, { ...options, stdin: !!options.input })
   let out = ''
   let err = ''
   const feed = demuxStream((chunk, isError) => {
-    if (options.onOut) options.onOut(chunk, isError)
+    if (options.output && !isError) {
+      // Docker attend que la destination suive, au lieu de tout garder en mémoire.
+      if (!options.output.write(Buffer.from(chunk)) && !socket.isPaused()) {
+        socket.pause()
+        options.output.once('drain', () => socket.resume())
+      }
+    } else if (options.onOut) options.onOut(chunk, isError)
     else if (isError) {
       if (err.length < 65536) err += chunk
     } else if (out.length < 1 << 20) out += chunk
@@ -86,6 +92,13 @@ export async function execInContainer(
     socket.on('end', end)
     socket.on('close', end)
     socket.on('error', reject)
+    const refuse = (error: Error) => {
+      socket.destroy()
+      reject(error)
+    }
+    // La destination a pu échouer avant même que la commande démarre.
+    if (options.output?.destroyed) return refuse(options.output.errored ?? new Error('Destination fermée'))
+    options.output?.on('error', refuse)
     if (head.length) feed(head)
     if (options.input) {
       options.input.on('error', (e) => socket.destroy(e))

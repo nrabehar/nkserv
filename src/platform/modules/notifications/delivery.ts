@@ -3,7 +3,9 @@ import nodemailer from 'nodemailer'
 import { config } from '../../core/config.ts'
 import { decrypt } from '../../core/crypto.ts'
 import { queryOne } from '../../core/database.ts'
-import { assertPublicUrl } from '../../core/outbound.ts'
+import { HttpError } from '../../core/errors.ts'
+import { fetchPublicUrl } from '../../core/outbound.ts'
+import { webhookBody } from './webhook-body.ts'
 
 const transport = config.smtpUrl ? nodemailer.createTransport(config.smtpUrl) : undefined
 
@@ -12,15 +14,13 @@ export const emailAvailable = !!transport
 export const sendMail = (to: string, subject: string, text: string) =>
   transport!.sendMail({ from: config.mailFrom, to, subject, text })
 
-/** « text » est lu par Slack et Mattermost, « content » par Discord. */
 export async function postWebhook(url: string, message: string): Promise<void> {
-  const response = await fetch(await assertPublicUrl(url, 'Webhook'), {
+  const response = await fetchPublicUrl(url, 'Webhook', {
     method: 'POST',
-    redirect: 'manual',
     signal: AbortSignal.timeout(8000),
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text: message, content: message.slice(0, 1900), source: 'nkserv' }),
-  }).catch(() => {
+    ...webhookBody(url, message),
+  }).catch((error) => {
+    if (error instanceof HttpError) throw error
     throw new Error('Webhook injoignable')
   })
   await response.body?.cancel()

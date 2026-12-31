@@ -35,6 +35,19 @@ npm run reset-access -- adresse@exemple.org
 
 ## Variables et builds
 
+Sans Dockerfile, le mode Automatique reconnaît l'application :
+
+| Fichier trouvé                                                                         | Construction                                                                |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `composer.json`, `index.php`                                                           | PHP 8.4 et Apache                                                           |
+| `go.mod`                                                                               | Go, binaire seul dans l'image                                               |
+| `requirements.txt`, `uv.lock`, `poetry.lock`, `Pipfile`, `pyproject.toml`, `manage.py` | Python 3.13 : la ligne `web:` du `Procfile`, sinon Django, FastAPI ou Flask |
+| `package.json` avec un script `start`                                                  | Node 24, avec npm, pnpm, yarn ou bun selon le fichier de verrouillage       |
+| `package.json` avec un script `build` sans `start`                                     | Site construit (Vite, Astro…) puis servi par Nginx                          |
+| `index.html`                                                                           | Site statique                                                               |
+
+L'application doit écouter sur le port donné par la variable `PORT`.
+
 Les variables d'un service Git sont aussi transmises à son build. Le modèle Node les lit sans les laisser dans l'image.
 Un Dockerfile du dépôt les demande avec `ARG NOM`, et la valeur reste alors dans l'historique de l'image.
 
@@ -45,23 +58,31 @@ Un Dockerfile du dépôt les demande avec `ARG NOM`, et la valeur reste alors da
 - **Équipes** : dans les réglages d’un projet, « Membres » ajoute un compte existant. Le développeur déploie, redémarre,
   modifie les variables et ouvre un terminal. Le lecteur voit l'état et les journaux, sans les secrets. Les ressources
   restent comptées au propriétaire.
-- **Compose** : `build:` construit les images depuis un dépôt (`context` et `dockerfile` seulement).
-- **Automatisation** : commande avant chaque déploiement, tâches planifiées (heures en temps universel), aperçu par
+- **Compose** : écrit dans l’interface, ou suivi dans un dépôt et relu à chaque déploiement avec les fichiers qu’il monte.
+  Les `${NOM}` viennent de l’onglet Environnement. `build:` construit les images. Les options sans effet ici (réseaux, noms de
+  conteneurs, étiquettes…) sont citées dans le journal ; celles qui donnent accès au serveur sont refusées.
+- **Tâches planifiées** : commande avant chaque déploiement, tâches planifiées (heures en temps universel), aperçu par
   demande de fusion.
-- **GitHub** : sur la page Intégrations, l'administrateur crée l'application GitHub en un clic, sans recopier de clé. Chaque utilisateur clique ensuite sur « Connecter GitHub » et choisit ses dépôts. Le déploiement à chaque push demande que la plateforme soit accessible depuis Internet.
+- **GitHub** : « Connecter GitHub », dans la source d'un service, suffit. La première fois, un administrateur valide la création de l'application GitHub de la plateforme, sans recopier de clé. Ensuite, chacun choisit son compte, son dépôt et sa branche dans des listes. Le déploiement à chaque push demande que la plateforme soit accessible depuis Internet.
 - **GitLab** : la page Intégrations enregistre un jeton, puis les dépôts se choisissent dans une liste.
-- **Alertes et sauvegardes** : e-mail ou webhook ; copie des sauvegardes vers un stockage compatible S3.
+- **Alertes et sauvegardes** : e-mail ou webhook (Slack, Discord, Teams, Google Chat, Telegram, ntfy…) ; copie des sauvegardes vers un stockage compatible S3.
+- **Bases de données** : PostgreSQL, MySQL, MariaDB, MongoDB et Redis, en plusieurs versions choisies à la création.
 - **Copies** : « Dupliquer » recrée un service ou un projet, à l’arrêt et avec des volumes vides.
-- **Volumes** : l’onglet Données sauvegarde et restaure chaque volume. La restauration arrête le service, remplace
+- **Fichiers** : la partie Fichiers de l’onglet Général pose des fichiers de configuration dans le conteneur, sans reconstruire l’image.
+- **Volumes** : la partie Volumes et sauvegardes sauvegarde et restaure chaque volume. La restauration arrête le service, remplace
   le contenu du volume puis le redémarre.
 - **Création** : un service se crée avec son nom et son type ; la source se règle ensuite dans le service.
 - **Domaines** : aucun n’est créé d’office. Un service est en ligne quand vous en ajoutez un, saisi ou généré
   (sans nom de domaine à vous, sous `<adresse>.sslip.io`).
-- **Domaines** : page de maintenance et redirection des autres adresses vers l’adresse principale.
+- **Mise en ligne** : choisir un modèle, une image ou un dépôt suffit. Le premier projet, l’adresse et le premier
+  déploiement suivent tout seuls, et nkserv trouve le port si l’application n’écoute pas sur celui prévu.
+- **Relier une base** : clic droit sur une carte, « Relier à… ». L’application reçoit l’adresse et redémarre avec.
+- **Votre domaine** : nkserv donne les enregistrements DNS à créer, les relit tout seul et prévient quand c’est bon.
+- **Domaines** : page de maintenance, redirections de chemins, et envoi des autres adresses vers l’adresse principale.
 - **Registres privés** : la page Intégrations enregistre les identifiants utilisés pour télécharger les images.
 - **Conseils de ressources** : l’aperçu d’un service propose une taille d’après la consommation mesurée. Il faut une
   journée de mesures pour proposer de réduire.
-- **Import** : l’onglet Données d’une base la remplit depuis l’adresse d’une base existante ou depuis un fichier
+- **Import** : la partie Volumes et sauvegardes d’une base la remplit depuis l’adresse d’une base existante ou depuis un fichier
   d’export. Les tables de même nom sont remplacées, après une sauvegarde automatique.
 - **Invitations** : l’administrateur crée un compte et transmet un lien valable 3 jours. Avec l’e-mail réglé,
   « Mot de passe oublié » envoie un lien valable 1 heure.
@@ -83,6 +104,7 @@ Un Dockerfile du dépôt les demande avec `ARG NOM`, et la valeur reste alors da
 - **Entretien du serveur** : place occupée, retrait des images inutilisées et redémarrage du proxy.
 - **Ligne de commande** : créer un jeton dans Intégrations, puis `node cli/nkserv.ts login <adresse> <jeton>`.
   `npm link` installe la commande `nkserv`.
+- **Venir de Dokploy** : Administration reprend comptes, projets, données et application GitHub, puis supprime Dokploy. Voir [docs/dokploy.md](docs/dokploy.md).
 
 ## Fonctionnement
 
@@ -119,7 +141,7 @@ Règles à garder :
 - Toute ressource d'un utilisateur se lit avec `findOwned`, qui filtre par propriétaire. Seules les routes ouvertes
   aux membres d'un projet utilisent `findShared`, avec le rôle minimal.
 - Tout ce qui réserve des ressources passe par `lockUser` puis `assertServiceFits`, dans la même transaction.
-- `usage_events` et `ledger` ne se modifient jamais : une correction est une nouvelle ligne.
+- Une adresse donnée par un utilisateur s'appelle avec `fetchPublicUrl` ou `publicFetch`, jamais avec `fetch`.
 - Le schéma change par une nouvelle migration, jamais en modifiant une migration appliquée.
 
 ### Interface
@@ -152,3 +174,7 @@ curl -fsSL https://raw.githubusercontent.com/nrabehar/nkserv/main/deploy/get.sh 
 Puis ouvrir le lien affiché, créer le compte, et régler le domaine dans Administration.
 
 Voir [docs/production.md](docs/production.md).
+
+## Origine de l'interface
+
+La disposition et les couleurs des écrans suivent Dokploy v0.32 (Apache 2.0) ; voir [NOTICE](NOTICE). nkserv n'est pas affilié à Dokploy.

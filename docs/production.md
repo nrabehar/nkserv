@@ -5,7 +5,8 @@ d'abord sur une machine de test.
 
 ## Installer
 
-Sur un serveur Linux neuf (Ubuntu, Debian, Fedora, RHEL), ports 80, 443 et 3000 libres :
+Sur un serveur Linux neuf (Ubuntu, Debian, Fedora, RHEL), ports 80, 443 et 3000 libres (Dokploy les occupe ? nkserv
+s'installe à côté, voir [Venir de Dokploy](dokploy.md)) :
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nrabehar/nkserv/main/deploy/get.sh | sudo bash
@@ -27,7 +28,11 @@ Les réglages et secrets sont dans `/etc/nkserv`, les services `nkserv-platform`
 machine.
 
 Journaux : `journalctl -u nkserv-platform` et `journalctl -u nkserv-agent`. Avec un pare-feu comme UFW, autoriser les
-conteneurs à joindre le port 4000 sur l'adresse de `docker0`, sans l'ouvrir à internet.
+conteneurs à joindre le port 3000 sur l'adresse de `docker0` : Traefik y lit sa configuration.
+
+Le port 3000 écoute sur toutes les interfaces, en HTTP, pour la première connexion. Une fois le domaine réglé, le fermer à
+internet dans le pare-feu. « Fermer l'accès par adresse IP » refuse aussi l'interface aux connexions directes venues
+d'internet, mais laisse répondre `/agent`, `/internal`, `/health` et `/hooks`, qui ont leur propre contrôle.
 
 ## Mettre à jour
 
@@ -90,7 +95,7 @@ sont pas. Deux exceptions : les requêtes DNS (port 53) et les ports publics de 
 | `NKSERV_PROXY_PORT`                | `80`                                                                                                            |
 | `NKSERV_PUBLIC_PROXY`              | `1`, pour que Traefik écoute sur internet                                                                       |
 | `NKSERV_ACME`, `NKSERV_ACME_EMAIL` | `1` et une adresse, pour les certificats HTTPS                                                                  |
-| `NKSERV_HOST`                      | Adresse que Traefik peut joindre depuis son conteneur, jamais exposée à internet                                |
+| `NKSERV_HOST`                      | Adresse que Traefik peut joindre depuis son conteneur. L'installation met `0.0.0.0` : fermer ce port à internet |
 | `NKSERV_PROXY_ENDPOINT`            | Adresse de `/internal/traefik` vue depuis Traefik                                                               |
 | `NKSERV_PROXY_PLATFORM`            | `1` pour que Traefik publie aussi l'interface (réglé par le script d'installation)                              |
 | `NKSERV_TRUST_PROXY`               | `1` seulement si un proxy devant l'interface réécrit `X-Forwarded-For`, comme Traefik                           |
@@ -131,3 +136,16 @@ ne protègent pas d'une panne de disque.
 
 Les sauvegardes des utilisateurs restent aussi sur le même serveur que leurs données, sauf s'ils règlent un stockage
 externe dans leur page Intégrations.
+
+## Désinstaller
+
+```sh
+sudo /opt/nkserv/deploy/uninstall.sh                      # garde les données
+sudo /opt/nkserv/deploy/uninstall.sh --supprimer-donnees  # efface tout
+```
+
+La première forme retire les services, les conteneurs, les réseaux, le pare-feu et le programme. Relancer `install.sh`
+remet tout en service. La seconde efface aussi les bases, les fichiers des utilisateurs et les réglages, après avoir
+demandé le nom du serveur. Elle sauvegarde avant la base de nkserv dans `/var/backups/nkserv`, qui reste, mais **pas les
+données des utilisateurs** : les récupérer d'abord. Docker, Node.js et les autres conteneurs ne sont pas touchés. Sur
+plusieurs serveurs, lancer le script sur chacun.

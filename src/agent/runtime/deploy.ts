@@ -1,29 +1,32 @@
 import { type DeploySpec, type Limits, containerName } from '../../shared/types.ts'
 import { build } from '../build/builder.ts'
 import { dockerApi, ignoreMissing } from '../docker/client.ts'
-import { appCapFor, setUserCap } from './cgroups.ts'
-import { containerConfig, listContainers, removeContainer } from './containers.ts'
+import { containerConfig, listContainers, removeContainer, writeFiles } from './containers.ts'
 import { applyEgressRules, createProjectNetwork } from './egress.ts'
 import { waitHealthy } from './health.ts'
 import { pullLimited } from './images.ts'
 import { tailLogs } from './logs.ts'
 import { networkName } from './names.ts'
 import { attachProxy } from './proxy.ts'
+import { assertNotRestoring } from './restore-lock.ts'
 import { retirable } from './retire.ts'
+import { type DeployEvent, RunningDeployments } from './running-deployments.ts'
 import { runToCompletion } from './tasks.ts'
+import { appCaps } from './user-caps.ts'
 import { ensureVolume } from './volumes.ts'
 
-export const activeDeployments = new Map<string, AbortController>()
+const running = new RunningDeployments<{ imageMb: number }>()
 
-export const cancelDeploy = (id: string) => activeDeployments.get(id)?.abort(new Error('Annulé'))
+export const cancelDeploy = (id: string) => running.cancel(id)
 
-export async function deploy(
+export const deploy = (spec: DeploySpec, emit: (event: DeployEvent) => void) =>
+  running.start(spec.deploymentId, emit, (signal, current) => run(spec, signal, current))
+
+async function run(
   spec: DeploySpec,
-  emit: (event: { log?: string; phase?: string }) => void,
-): Promise<{ imageMb: number }> {
-  if (activeDeployments.has(spec.deploymentId)) throw new Error('Déploiement déjà en cours')
-  const controller = new AbortController()
-  activeDeployments.set(spec.deploymentId, controller)
+  signal: AbortSignal,
+  emit: (event: DeployEvent) => void,
+): Promise<{ imageMb: number; webPort?: number }> {
   const log = (line: string) => emit({ log: line })
   const limits = spec.limits
   const created: string[] = []
@@ -36,7 +39,7 @@ export async function deploy(
       emit({ phase: 'building' })
       // Le plafond de taille vaut pour l'ensemble des images du déploiement.
       const remaining = { ...spec, limits: { ...limits, imageMb: Math.max(1, limits.imageMb - imageMb) } }
-      imageMb += await build(remaining, source, log, controller.signal, (phase) => emit({ phase }))
+      imageMb += await build(remaining, source, log, signal, (phase) => emit({ phase }))
       ids.set(source.tag, source.tag)
     }
     emit({ phase: 'deploying' })
@@ -54,13 +57,13 @@ export async function deploy(
         const local = unit.curated ? await dockerApi('GET', `/images/${unit.image}/json`).catch(() => null) : null
         const image = local
           ? { id: local.Id as string, mb: Math.ceil(local.Size / 1048576) }
-          : await pullLimited(unit.image, limits.imageMb, log, controller.signal, spec.registries)
+          : await pullLimited(unit.image, limits.imageMb, log, signal, spec.registries)
         ids.set(unit.image, image.id)
         imageMb += image.mb
       }
-    controller.signal.throwIfAborted()
+    signal.throwIfAborted()
     // Marge temporaire : l'ancienne et la nouvelle version coexistent pendant la bascule.
-    const parent = await setUserCap('apps', spec.userId, appCapFor(limits, extra))
+    const parent = await appCaps.apply(spec.userId, limits, extra)
     const network = networkName(spec.networkId)
     log('[nkserv] Préparation du réseau privé de l’environnement')
     await createProjectNetwork(network, spec.networkId)
@@ -68,6 +71,7 @@ export async function deploy(
     if (process.platform === 'linux') await applyEgressRules()
     await attachProxy(network)
 
+    assertNotRestoring(spec.serviceId)
     if (spec.units.some((u) => u.volumes.length))
       for (const container of await listContainers(spec.serviceId, false)) {
         log('[nkserv] Arrêt de l’ancienne version (volume partagé)')
@@ -90,7 +94,8 @@ export async function deploy(
         HostConfig: { ...config.HostConfig, RestartPolicy: { Name: 'no' } },
         NetworkingConfig: undefined,
       })
-      await runToCompletion(Id, log, controller.signal)
+      await writeFiles(Id, first.files)
+      await runToCompletion(Id, log, signal)
     }
     for (const unit of spec.units) {
       const labels = {
@@ -110,12 +115,14 @@ export async function deploy(
         containerConfig(unit, ids.get(unit.image)!, network, parent, labels),
       )
       created.push(Id)
+      await writeFiles(Id, unit.files)
       log(`[nkserv] Conteneur « ${unit.name} » créé`)
       await dockerApi('POST', `/containers/${Id}/start`)
       log(`[nkserv] « ${unit.name} » démarré (${unit.cpu.toLocaleString('fr-FR')} cœur, ${unit.memoryMb} Mo)`)
     }
-    await waitHealthy(spec, created, log, controller.signal)
-    return { imageMb }
+    // Le premier conteneur a pu faire recréer le groupe par systemd, sans plafond.
+    await appCaps.reapply(spec.userId)
+    return { imageMb, webPort: await waitHealthy(spec, created, log, signal) }
   } catch (error) {
     for (const id of created) {
       const container = await dockerApi('GET', `/containers/${id}/json`).catch(() => null)
@@ -125,11 +132,16 @@ export async function deploy(
     }
     for (const id of stopped) await dockerApi('POST', `/containers/${id}/start`).catch(() => {})
     for (const source of spec.builds ?? []) await dockerApi('DELETE', `/images/${source.tag}`).catch(() => {})
-    await setUserCap('apps', spec.userId, appCapFor(limits)).catch(() => {})
-    throw controller.signal.aborted ? controller.signal.reason : error
-  } finally {
-    activeDeployments.delete(spec.deploymentId)
+    await appCaps.apply(spec.userId, limits, 0).catch(() => {})
+    throw signal.aborted ? signal.reason : error
   }
+}
+
+/** Retire ce qu'a laissé un déploiement que la plateforme tient pour échoué ou annulé. */
+export async function removeDeployment(params: { serviceId: string; deploymentId: string }) {
+  running.cancel(params.deploymentId)
+  for (const container of await listContainers(params.serviceId))
+    if (container.Labels['nkserv.deployment'] === params.deploymentId) await removeContainer(container.Id)
 }
 
 /** Retire les anciennes versions, une fois le trafic basculé, puis rétablit le plafond normal. */
@@ -141,9 +153,9 @@ export async function finishDeploy(params: {
   dropImages: string[]
 }) {
   for (const container of retirable(await listContainers(params.serviceId), params.keep)) await removeContainer(container.Id)
-  await setUserCap('apps', params.userId, appCapFor(params.limits))
+  await appCaps.apply(params.userId, params.limits, 0)
   for (const tag of params.dropImages) if (tag.startsWith('nkserv/')) await dockerApi('DELETE', `/images/${tag}`).catch(() => {})
 }
 
 export const applyLimits = (params: { userId: string; limits: Limits }) =>
-  setUserCap('apps', params.userId, appCapFor(params.limits)).then(() => {})
+  appCaps.apply(params.userId, params.limits).then(() => {})

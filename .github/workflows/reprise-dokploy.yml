@@ -1,0 +1,56 @@
+name: Essais réels
+# Longs : à la demande, ou quand une proposition touche ce qu'ils vérifient.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['src/**', 'cli/**', 'deploy/**', 'test/dokploy/**', 'test/e2e/**', '.github/workflows/reprise-dokploy.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  dokploy:
+    name: Reprise de Dokploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Installer un vrai Dokploy
+        run: sudo bash test/dokploy/installer-dokploy.sh
+      - name: Installer nkserv à côté
+        run: sudo env "PATH=$PATH" NKSERV_IP=127.0.0.1 bash deploy/install.sh
+      - name: Reprendre, basculer, revenir, supprimer
+        run: |
+          code=$(sudo sed -n 's/^NKSERV_SETUP_CODE=//p' /etc/nkserv/platform.env)
+          sudo env "PATH=$PATH" CODE="$code" node test/dokploy/reprise.mjs
+      - name: En cas d'échec
+        if: failure()
+        run: |
+          sudo docker ps -a
+          sudo docker service ls || true
+          sudo journalctl -u nkserv-platform -u nkserv-agent --no-pager | tail -150
+  conteneurs:
+    name: Bout en bout
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:web
+      - name: Préparer
+        run: |
+          npm run setup
+          # Traefik lit sa configuration depuis son conteneur.
+          sed -i 's/^NKSERV_HOST=.*/NKSERV_HOST=0.0.0.0/' .env
+          npm run db:up
+          npm run migrate
+          npm run seed
+      - run: sudo env "PATH=$PATH" npm run test:e2e

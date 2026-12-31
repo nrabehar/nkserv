@@ -48,7 +48,7 @@ esac
 FIRST=0
 [ -f "$ETC/platform.env" ] || FIRST=1
 IP=${NKSERV_IP:-}
-ACME=0 PLATFORM_PROXY=1
+ACME=0 PLATFORM_PROXY=1 BESIDE=0 PORT=3000 PROXY_PORT=80
 if [ $FIRST = 1 ]; then
   if [ -z "$IP" ]; then
     # L'adresse vue d'internet. À défaut, celle de la carte réseau (serveur sur un réseau privé).
@@ -56,8 +56,15 @@ if [ $FIRST = 1 ]; then
     [[ $IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || IP=$(hostname -I | awk '{print $1}')
   fi
   [[ $IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die 'adresse du serveur introuvable : relancer avec NKSERV_IP=1.2.3.4'
-  for port in 80 443 3000; do
-    ! ss -ltnH "sport = :$port" | grep -q . || die "le port $port est déjà utilisé"
+  busy() { [ -n "$(ss -ltnH "sport = :$1")" ]; }
+  # Un Dokploy déjà là garde ses ports et ses sites : nkserv s'installe à côté, puis le reprend depuis Administration.
+  if docker ps --format '{{.Names}}' | grep -Eq '^dokploy([.-]|$)' && { busy 80 || busy 443 || busy 3000; }; then
+    BESIDE=1 PORT=3080 PROXY_PORT=8880
+    [ -z "$URL$APPS$EMAIL" ] || die 'à côté de Dokploy, le domaine se règle après la bascule : relancer sans --url, --apps ni --email'
+  fi
+  if [ $BESIDE = 1 ]; then PORTS="$PORT $PROXY_PORT 8443"; else PORTS="80 443 $PORT"; fi
+  for port in $PORTS; do
+    ! busy "$port" || die "le port $port est déjà utilisé"
   done
   if [ -n "$URL$APPS$EMAIL" ]; then
     [ -n "$URL" ] && [ -n "$APPS" ] && [ -n "$EMAIL" ] || die '--url, --apps et --email vont ensemble'
@@ -72,7 +79,7 @@ if [ $FIRST = 1 ]; then
     esac
   else
     # Sans domaine : sslip.io fait pointer n'importe quel nom sous <ip>.sslip.io vers le serveur.
-    URL="http://$IP:3000"
+    URL="http://$IP:$PORT"
     APPS="$IP.sslip.io"
   fi
 fi
@@ -116,11 +123,11 @@ if [ $FIRST = 1 ]; then
   umask 077
   echo "NKSERV_DB_PASSWORD=$DB_PASSWORD" >"$ETC/db.env"
   cat >"$ETC/agent.env" <<EOF
-NKSERV_AGENT_URL=ws://127.0.0.1:3000/agent
+NKSERV_AGENT_URL=ws://127.0.0.1:$PORT/agent
 NKSERV_AGENT_TOKEN=$AGENT_TOKEN
 NKSERV_PROXY_TOKEN=$PROXY_TOKEN
-NKSERV_PORT=3000
-NKSERV_PROXY_PORT=80
+NKSERV_PORT=$PORT
+NKSERV_PROXY_PORT=$PROXY_PORT
 NKSERV_PUBLIC_PROXY=1
 NKSERV_ACME_EMAIL=$EMAIL
 EOF
@@ -130,12 +137,12 @@ DATABASE_URL=postgres://nkserv:$DB_PASSWORD@127.0.0.1:5444/nkserv
 NKSERV_MASTER_KEY=$(secret)
 NKSERV_PROXY_TOKEN=$PROXY_TOKEN
 NKSERV_HOST=0.0.0.0
-NKSERV_PORT=3000
+NKSERV_PORT=$PORT
 NKSERV_SERVER_IP=$IP
 NKSERV_SETUP_CODE=$SETUP_CODE
 NKSERV_PUBLIC_URL=$URL
 NKSERV_APPS_DOMAIN=$APPS
-NKSERV_PROXY_PORT=80
+NKSERV_PROXY_PORT=$PROXY_PORT
 NKSERV_PROXY_PLATFORM=$PLATFORM_PROXY
 NKSERV_TRUST_PROXY=1
 NKSERV_ACME=$ACME
@@ -152,9 +159,9 @@ if [ $FIRST = 0 ]; then
   bash "$APP.new/deploy/backup.sh"
 fi
 (cd "$APP.new" && node --env-file="$ETC/platform.env" scripts/migrate.ts)
-if [ $FIRST = 1 ]; then
-  (cd "$APP.new" && NKSERV_AGENT_TOKEN=$AGENT_TOKEN node --env-file="$ETC/platform.env" scripts/init.ts)
-fi
+# À chaque fois, et sans effet une fois le compte créé : une première installation coupée se termine en la relançant.
+value() { sed -n "s/^$2=//p" "$ETC/$1.env"; }
+NEW=$(cd "$APP.new" && NKSERV_AGENT_TOKEN=$(value agent NKSERV_AGENT_TOKEN) node --env-file="$ETC/platform.env" scripts/init.ts)
 
 echo 'Démarrage…'
 rm -rf "$APP.old" "$APP.failed"
@@ -200,11 +207,17 @@ fi
 
 echo
 echo 'nkserv est en service.'
-if [ $FIRST = 1 ]; then
+if [ -n "$NEW" ]; then
+  PORT=$(value platform NKSERV_PORT) SETUP_CODE=$(value platform NKSERV_SETUP_CODE)
   echo
   echo 'Ouvrez ce lien pour créer votre compte :'
-  if [ $ACME = 1 ]; then echo "  $URL/?code=$SETUP_CODE"; else echo "  http://$IP:3000/?code=$SETUP_CODE"; fi
+  echo "  $(value platform NKSERV_PUBLIC_URL)/?code=$SETUP_CODE"
   echo
+  if [ "$PORT" = 3080 ]; then
+    echo "Dokploy tourne toujours. Pour le reprendre : Administration, puis Dokploy."
+    echo "Si un pare-feu protège ce serveur, ouvrez-y les ports $PORT et 8880."
+    echo
+  fi
   echo "Copiez aussi $ETC/platform.env hors du serveur : sa clé chiffre les données."
 fi
 grep -q userns < <(docker info --format '{{.SecurityOptions}}') ||

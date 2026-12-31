@@ -112,6 +112,7 @@ function Backups({ service, reload }: Pick<TabProps, 'service' | 'reload'>) {
         <p className="text-muted-foreground text-sm">Arrêtez le service avant si ses fichiers changent sans cesse.</p>
       )}
       <ListView
+        compact
         items={backups}
         itemKey={(backup) => backup.id}
         search={(backup) => `${formatDate(backup.createdAt)} ${volumeName(backup)}`}

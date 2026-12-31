@@ -4,22 +4,22 @@ import { PasteButton } from '@/components/common/PasteButton'
 import { PickInput } from '@/components/common/PickInput'
 import * as presets from '@/components/common/presets'
 import { Label } from '@/components/ui/label'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { IMAGE_PRESETS } from '@/features/new-service/presets'
 import { SettingsForm, toChanges } from '../SettingsForm.tsx'
 import type { TabProps } from '../ServicePage.tsx'
-import { GitFields } from './GitFields.tsx'
+import { Loading } from '@/components/common/Loading'
+import { canPick, GitFields } from './GitFields.tsx'
+import { requireRepository, useOrigin } from './origins.ts'
+import { KindTabs, ProviderSelect } from './OriginTabs.tsx'
+import { SourceSummary } from './SourceSummary.tsx'
 import { VolumeFields } from './VolumeFields.tsx'
-
-const PROVIDERS = [
-  { value: 'git', label: 'Dépôt Git' },
-  { value: 'image', label: 'Image Docker' },
-]
 
 /** Une application vient d'un dépôt ou d'une image. */
 export function AppSource({ service, save }: Pick<TabProps, 'service' | 'save'>) {
   const { config } = service
-  const [provider, setProvider] = useState<string>(service.kind)
+  const repository = useOrigin(service)
+  const [fromImage, setFromImage] = useState(service.kind === 'image')
+  const [editing, setEditing] = useState(!service.configured)
   const [image, setImage] = useState(config.image ?? '')
   const [port, setPort] = useState(String(config.port ?? (service.kind === 'git' ? 3000 : 80)))
   const [volume, setVolume] = useState('')
@@ -31,31 +31,38 @@ export function AppSource({ service, save }: Pick<TabProps, 'service' | 'save'>)
     setPort(String(preset.port))
     setVolume(preset.volume)
   }
+  if (!repository.connections) return <Loading error={repository.error} onRetry={repository.reload} />
+  if (!editing) return <SourceSummary service={service} origin={repository.origin} onChange={() => setEditing(true)} />
   return (
     <SettingsForm
-      title="Source"
-      description="Ce qui sera déployé."
-      onSubmit={(values) => {
+      header={
+        <>
+          <KindTabs value={fromImage ? 'image' : 'git'} onChange={(kind) => setFromImage(kind === 'image')} />
+          {!fromImage && <ProviderSelect repository={repository} />}
+        </>
+      }
+      onCancel={service.configured ? () => setEditing(false) : undefined}
+      ready={fromImage || canPick(repository)}
+      deployable
+      onSubmit={async (values, deploy) => {
+        if (!fromImage) requireRepository(values)
         const { volume: path, volumeSizeMb, ...rest } = values
         const preset = IMAGE_PRESETS.find((entry) => entry.image === rest.image)
-        return save({
-          ...toChanges(rest),
-          kind: provider,
-          volumes: path ? [{ name: 'data', path, sizeMb: Number(volumeSizeMb) }] : undefined,
-          // Une image connue demande sa mémoire habituelle, au moment où on la choisit.
-          memoryMb: preset && preset.image !== config.image ? preset.memoryMb : undefined,
-        })
+        await save(
+          {
+            ...toChanges(rest),
+            kind: fromImage ? 'image' : 'git',
+            volumes: path ? [{ name: 'data', path, sizeMb: Number(volumeSizeMb) }] : undefined,
+            // Une image connue demande sa mémoire habituelle, au moment où on la choisit.
+            memoryMb: preset && preset.image !== config.image ? preset.memoryMb : undefined,
+          },
+          deploy,
+        )
+        setEditing(false)
       }}
     >
-      <RadioGroup value={provider} onValueChange={(value) => setProvider(String(value))} className="flex gap-6">
-        {PROVIDERS.map((entry) => (
-          <Label key={entry.value} className="flex items-center gap-2">
-            <RadioGroupItem value={entry.value} /> {entry.label}
-          </Label>
-        ))}
-      </RadioGroup>
-      {provider === 'git' ? (
-        <GitFields service={service} />
+      {!fromImage ? (
+        <GitFields service={service} repository={repository} />
       ) : (
         <>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
@@ -82,7 +89,7 @@ export function AppSource({ service, save }: Pick<TabProps, 'service' | 'save'>)
           />
         </>
       )}
-      {!service.volumes.length && <VolumeFields path={volume} onPath={setVolume} />}
+      {fromImage && !service.volumes.length && <VolumeFields path={volume} onPath={setVolume} />}
     </SettingsForm>
   )
 }

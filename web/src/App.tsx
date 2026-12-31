@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import type { Me } from '@/api/types'
 import { ConfirmDialog } from '@/components/common/confirm'
 import { CreateServiceDialog } from '@/features/new-service/CreateServiceDialog'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { Loading } from '@/components/common/Loading'
 import { AppShell } from '@/components/layout/AppShell'
 import { Toaster } from '@/components/ui/sonner'
@@ -10,11 +11,11 @@ import { SignedOut } from '@/features/auth/SignedOut'
 import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage'
 import { HomePage } from '@/features/home/HomePage'
 import { ProjectsPage } from '@/features/projects/ProjectsPage'
+import { useGithubOutcome } from '@/features/account/GithubConnect'
 import { useRoute } from '@/hooks/useRoute'
 import { useSession } from '@/hooks/useSession'
 
 // Chargées à la demande : le terminal et les graphiques pèsent l'essentiel de l'interface.
-const ServicePage = lazy(() => import('@/features/service/ServicePage').then((m) => ({ default: m.ServicePage })))
 const ProjectPage = lazy(() => import('@/features/project/ProjectPage').then((m) => ({ default: m.ProjectPage })))
 const SubscriptionPage = lazy(() =>
   import('@/features/subscription/SubscriptionPage').then((m) => ({ default: m.SubscriptionPage })),
@@ -25,6 +26,7 @@ const SchedulesPage = lazy(() => import('@/features/schedules/SchedulesPage').th
 const AccountPage = lazy(() => import('@/features/account/AccountPage').then((m) => ({ default: m.AccountPage })))
 const CataloguePage = lazy(() => import('@/features/catalogue/CataloguePage').then((m) => ({ default: m.CataloguePage })))
 const DeploymentsPage = lazy(() => import('@/features/deployments/DeploymentsPage').then((m) => ({ default: m.DeploymentsPage })))
+const ServicesPage = lazy(() => import('@/features/services/ServicesPage').then((m) => ({ default: m.ServicesPage })))
 const DomainsPage = lazy(() => import('@/features/domains/DomainsPage').then((m) => ({ default: m.DomainsPage })))
 const IntegrationsPage = lazy(() =>
   import('@/features/integrations/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })),
@@ -35,6 +37,7 @@ const AdminPage = lazy(() => import('@/features/admin/AdminPage').then((m) => ({
 export function App() {
   const { me, error, refresh, signOut } = useSession()
   const { page } = useRoute()
+  useGithubOutcome()
   const reset = page.startsWith('mot-de-passe?jeton=') ? page.split('=')[1] : undefined
   return (
     <TooltipProvider>
@@ -47,9 +50,11 @@ export function App() {
       {!reset && me === null && <SignedOut onDone={refresh} />}
       {!reset && me && (
         <AppShell me={me} onChange={refresh} onLogout={signOut}>
-          <Suspense fallback={<Loading />}>
-            <Page me={me} onChange={refresh} />
-          </Suspense>
+          <ErrorBoundary>
+            <Suspense fallback={<Loading />}>
+              <Page me={me} onChange={refresh} />
+            </Suspense>
+          </ErrorBoundary>
         </AppShell>
       )}
       <ConfirmDialog />
@@ -61,8 +66,9 @@ export function App() {
 
 function Page({ me, onChange }: { me: Me; onChange: () => void }) {
   const { page, params } = useRoute()
-  const [first, second, third] = params
-  if (page === 'service' && first) return <ServicePage key={first} id={first} tab={second} item={third} />
+  const [first] = params
+  if ((page === 'projet' || page === 'service') && first) return <ProjectPage me={me} />
+  if (page === 'services') return <ServicesPage />
   if (page === 'deploiements') return <DeploymentsPage />
   if (page === 'surveillance') return <MonitoringPage me={me} />
   if (page === 'conteneurs') return <ContainersPage me={me} />
@@ -72,7 +78,6 @@ function Page({ me, onChange }: { me: Me; onChange: () => void }) {
   if (page === 'catalogue') return <CataloguePage />
   if (page === 'integrations') return <IntegrationsPage section={params[0]} />
   if (page === 'abonnement') return <SubscriptionPage me={me} />
-  if (page === 'projet' && first) return <ProjectPage key={first} me={me} id={first} environmentId={second} section={third} />
   if (page === 'compte') return <AccountPage me={me} onChange={onChange} />
   if (page === 'admin' && me.role === 'admin') return <AdminPage tab={first} />
   if (page === 'projets') return <ProjectsPage />

@@ -13,11 +13,21 @@ import { appManifest, reachableFromInternet } from './github-manifest.ts'
 
 const COOKIE = 'nkserv-github'
 const PATH = '/api/git/github'
-type Pending = { purpose: 'create' | 'connect'; state: string; userId: string; expires: number }
+type Pending = { purpose: 'create' | 'connect'; state: string; userId: string; expires: number; returnTo: string }
+
+/** Un écran de l'interface, jamais une autre adresse. */
+const screen = (value: unknown) =>
+  typeof value === 'string' && /^[a-z0-9-]+(\/[a-z0-9-]+){0,3}$/i.test(value) ? value : 'integrations/depots'
 
 /** Le retour de GitHub n'est accepté que dans le navigateur qui a lancé la démarche. */
-function remember(reply: FastifyReply, purpose: Pending['purpose'], userId: string): string {
-  const pending: Pending = { purpose, state: randomToken(), userId, expires: Date.now() + 3_600_000 }
+function remember(reply: FastifyReply, purpose: Pending['purpose'], userId: string, returnTo: unknown): string {
+  const pending: Pending = {
+    purpose,
+    state: randomToken(),
+    userId,
+    expires: Date.now() + 3_600_000,
+    returnTo: screen(returnTo),
+  }
   const options = { path: PATH, httpOnly: true, sameSite: 'lax' as const, secure: isSecure(reply.request), maxAge: 3600 }
   reply.setCookie(COOKIE, encrypt(JSON.stringify(pending)), options)
   return pending.state
@@ -33,9 +43,9 @@ function recall(req: FastifyRequest, purpose: Pending['purpose'], state: unknown
   }
 }
 
-const back = (reply: FastifyReply, outcome: string) => {
+const back = (reply: FastifyReply, outcome: string, returnTo?: string) => {
   reply.clearCookie(COOKIE, { path: PATH })
-  return reply.redirect(`${config.publicUrl}/?github=${outcome}#/integrations/depots`)
+  return reply.redirect(`${config.publicUrl}/?github=${outcome}#/${screen(returnTo)}`)
 }
 
 type Return = { Querystring: { code?: string; state?: string; installation_id?: string; setup_action?: string } }
@@ -45,31 +55,32 @@ export async function githubReturnRoutes(app: FastifyInstance) {
   app.get<Return>(`${PATH}/created`, async (req, reply) => {
     const pending = recall(req, 'create', req.query.state)
     const admin = pending && (await queryOne("SELECT 1 FROM users WHERE id = $1 AND role = 'admin'", [pending.userId]))
-    if (!admin || !req.query.code) return back(reply, 'refuse')
+    if (!admin || !req.query.code) return back(reply, 'refuse', pending?.returnTo)
     try {
       await registerApp(req.query.code)
     } catch (error) {
       req.log.error(error)
-      return back(reply, 'echec')
+      return back(reply, 'echec', pending.returnTo)
     }
-    return back(reply, 'cree')
+    // Aussitôt créée, l'application s'installe : le choix des dépôts suit sans revenir ici.
+    return reply.redirect(await installUrl(remember(reply, 'connect', pending.userId, pending.returnTo)))
   })
 
   app.get<Return>(`${PATH}/callback`, async (req, reply) => {
     const pending = recall(req, 'connect', req.query.state)
     // Sans autorisation, l'organisation attend l'accord d'un propriétaire.
-    if (pending && req.query.setup_action === 'request') return back(reply, 'attente')
-    if (!pending || !req.query.code) return back(reply, 'refuse')
+    if (pending && req.query.setup_action === 'request') return back(reply, 'attente', pending.returnTo)
+    if (!pending || !req.query.code) return back(reply, 'refuse', pending?.returnTo)
     let linked: number
     try {
       linked = await linkInstallations(req.query.code, pending.userId)
     } catch (error) {
       req.log.error(error)
-      return back(reply, 'echec')
+      return back(reply, 'echec', pending.returnTo)
     }
-    if (linked) return back(reply, 'connecte')
+    if (linked) return back(reply, 'connecte', pending.returnTo)
     // Autorisé mais installé nulle part : on passe au choix des dépôts, une seule fois.
-    if (req.query.installation_id) return back(reply, 'refuse')
+    if (req.query.installation_id) return back(reply, 'refuse', pending.returnTo)
     return reply.redirect(await installUrl(pending.state))
   })
 }
@@ -88,7 +99,7 @@ export async function githubAppRoutes(app: FastifyInstance) {
     if (req.user.role !== 'admin' || req.via !== 'session') throw new HttpError(403, 'Réservé à l’administrateur')
     const organization = String(req.body?.organization ?? '').trim()
     if (organization && !/^[a-z\d](?:[a-z\d-]{0,38})$/i.test(organization)) badRequest('Organisation : nom GitHub attendu')
-    const state = remember(reply, 'create', req.user.id)
+    const state = remember(reply, 'create', req.user.id, req.body?.returnTo)
     const owner = organization ? `organizations/${organization}/settings` : 'settings'
     // Le suffixe évite de tomber sur un nom déjà pris chez GitHub.
     const suffix = randomToken(3).toLowerCase()
@@ -100,10 +111,10 @@ export async function githubAppRoutes(app: FastifyInstance) {
     }
   })
 
-  app.get<{ Querystring: { ajouter?: string } }>(`${PATH}/connect`, async (req, reply) => {
+  app.get<{ Querystring: { ajouter?: string; retour?: string } }>(`${PATH}/connect`, async (req, reply) => {
     if (req.via !== 'session') throw new HttpError(403, 'Action réservée à l’interface web')
-    if (!(await githubApp())) return back(reply, 'absente')
-    const state = remember(reply, 'connect', req.user.id)
+    if (!(await githubApp())) return back(reply, 'absente', req.query.retour)
+    const state = remember(reply, 'connect', req.user.id, req.query.retour)
     return reply.redirect(req.query.ajouter ? await installUrl(state) : await authorizeUrl(state))
   })
 }

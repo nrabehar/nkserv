@@ -1,20 +1,21 @@
 // Archive d'un volume, faite par un conteneur jetable sans réseau. Le volume n'est jamais exposé au serveur.
-import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, rm, stat } from 'node:fs/promises'
-import { dirname } from 'node:path'
-import { dockerApi, dockerRequest, ignoreMissing, readText, withQuery } from '../docker/client.ts'
+import { createReadStream } from 'node:fs'
+import { rm, stat } from 'node:fs/promises'
+import { dockerApi, ignoreMissing } from '../docker/client.ts'
+import { ensureImage } from '../docker/ensure-image.ts'
 import { execInContainer } from '../docker/exec.ts'
 import { listContainers } from './containers.ts'
-import { backupPath, volumeName } from './names.ts'
+import { backupPath, importPath, volumeName } from './names.ts'
+import { whileRestoring } from './restore-lock.ts'
+import { saveOutput } from './save-output.ts'
+import { ensureVolume } from './volumes.ts'
 
 const MB = 1048576
 const IMAGE = 'busybox:stable'
 export type VolumeTarget = { serviceId: string; backupId: string; volumeId: string }
 
 async function withHelper<T>(volumeId: string, writable: boolean, use: (container: string) => Promise<T>): Promise<T> {
-  await dockerApi('GET', `/images/${IMAGE}/json`).catch(async () => {
-    await readText(await dockerRequest('POST', withQuery('/images/create', { fromImage: 'busybox', tag: 'stable' })))
-  })
+  await ensureImage(IMAGE)
   const { Id } = await dockerApi('POST', '/containers/create', {
     Image: IMAGE,
     Cmd: ['sleep', '3600'],
@@ -34,41 +35,34 @@ async function withHelper<T>(volumeId: string, writable: boolean, use: (containe
   }
 }
 
-export async function backupVolume(params: VolumeTarget & { maxMb: number }): Promise<{ sizeMb: number }> {
-  const file = backupPath(params.backupId)
-  await mkdir(dirname(file), { recursive: true })
-  const target = createWriteStream(file, { mode: 0o600 })
-  const abort = new AbortController()
-  let size = 0
-  let errors = ''
+export const backupVolume = (params: VolumeTarget & { maxMb: number }) =>
+  withHelper(params.volumeId, false, (container) =>
+    saveOutput(container, ['tar', '-czf', '-', '-C', '/volume', '.'], backupPath(params.backupId), params.maxMb),
+  )
+
+/** Le service est arrêté le temps de remplacer le contenu, puis relancé. */
+export const restoreVolume = (params: VolumeTarget) =>
+  whileRestoring(params.serviceId, () => replaceContent({ ...params, file: backupPath(params.backupId) }))
+
+/** Remplit un volume depuis une archive envoyée par morceaux. Le service peut n'avoir encore jamais été déployé. */
+export async function importVolume(params: {
+  serviceId: string
+  userId: string
+  volumeId: string
+  sizeMb: number
+  importId: string
+}) {
+  const file = importPath(params.importId)
   try {
-    const { code } = await withHelper(params.volumeId, false, (container) =>
-      execInContainer(container, ['tar', '-czf', '-', '-C', '/volume', '.'], {
-        signal: abort.signal,
-        onOut: (chunk, isError) => {
-          if (isError) return void (errors = (errors + chunk).slice(-500))
-          size += chunk.length
-          if (size > params.maxMb * MB) abort.abort(new Error('Sauvegarde arrêtée : quota de disque atteint'))
-          else target.write(Buffer.from(chunk))
-        },
-      }),
-    )
-    await new Promise<void>((resolve, reject) => {
-      target.on('error', reject)
-      target.end(resolve)
-    })
-    if (code || !size) throw new Error(`La sauvegarde a échoué : ${errors}`)
-    return { sizeMb: Math.ceil(size / MB) }
-  } catch (error) {
-    target.destroy()
+    await ensureVolume(params.volumeId, params.sizeMb, { 'nkserv.user': params.userId, 'nkserv.service': params.serviceId })
+    await whileRestoring(params.serviceId, () => replaceContent({ ...params, file }))
+  } finally {
     await rm(file, { force: true })
-    throw error
   }
 }
 
-/** Le service est arrêté le temps de remplacer le contenu, puis relancé. */
-export async function restoreVolume(params: VolumeTarget) {
-  const file = backupPath(params.backupId)
+async function replaceContent(params: { serviceId: string; volumeId: string; file: string }) {
+  const { file } = params
   const { size } = await stat(file)
   const running = await listContainers(params.serviceId, false)
   for (const container of running) await dockerApi('POST', `/containers/${container.Id}/stop?t=20`).catch(ignoreMissing)

@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react'
+import { Rocket } from 'lucide-react'
+import { type ReactNode, useRef } from 'react'
 import { Form, type FormValues, SubmitButton } from '@/components/common/Form'
+import { Button } from '@/components/ui/button'
 import { Panel } from '@/components/common/Panel'
 
 const NUMBERS = ['cpu', 'memoryMb', 'port', 'replicas']
@@ -13,18 +15,49 @@ export const toChanges = (values: FormValues) =>
   )
 
 type Props = {
-  title: string
-  description: string
-  onSubmit: (values: FormValues) => Promise<unknown>
+  title?: string
+  description?: string
+  /** `deploy` : la personne a demandé à déployer aussitôt. */
+  onSubmit: (values: FormValues, deploy: boolean) => Promise<unknown>
+  /** Au-dessus du formulaire, par exemple le choix de la source. */
+  header?: ReactNode
+  /** Faux : il manque une étape avant de pouvoir enregistrer. */
+  ready?: boolean
+  deployable?: boolean
+  onCancel?: () => void
   children: ReactNode
 }
 
 /** Chaque groupe de réglages a son propre bouton d'enregistrement. */
-export const SettingsForm = ({ title, description, onSubmit, children }: Props) => (
-  <Panel title={title} description={description}>
-    <Form onSubmit={onSubmit}>
-      {children}
-      <SubmitButton className="justify-self-end">Enregistrer</SubmitButton>
-    </Form>
-  </Panel>
-)
+export function SettingsForm({ title, description, onSubmit, header, ready = true, deployable, onCancel, children }: Props) {
+  const deploy = useRef(false)
+  return (
+    <Panel title={title} description={description}>
+      <div className="grid gap-4">
+        {header}
+        {ready ? (
+          <Form onSubmit={(values) => onSubmit(values, deploy.current)}>
+            {children}
+            <div className="flex flex-wrap justify-end gap-2">
+              {onCancel && (
+                <Button type="button" variant="ghost" onClick={onCancel}>
+                  Annuler
+                </Button>
+              )}
+              <SubmitButton variant={deployable ? 'outline' : 'default'} onClick={() => (deploy.current = false)}>
+                Enregistrer
+              </SubmitButton>
+              {deployable && (
+                <SubmitButton onClick={() => (deploy.current = true)}>
+                  <Rocket /> Déployer
+                </SubmitButton>
+              )}
+            </div>
+          </Form>
+        ) : (
+          children
+        )}
+      </div>
+    </Panel>
+  )
+}

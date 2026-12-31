@@ -1,9 +1,14 @@
 import type { RegistryAuth } from '../../shared/types.ts'
+import { retryNetwork } from '../network-retry.ts'
 import { authHeader } from './registry.ts'
 import { dockerApi, dockerRequest, withQuery } from '../docker/client.ts'
 import { splitLines } from '../docker/streams.ts'
 
-export async function pullLimited(
+type Args = [image: string, maxMb: number, log: (line: string) => void, signal: AbortSignal, registries?: RegistryAuth[]]
+
+export const pullLimited = (...args: Args) => retryNetwork(() => pullOnce(...args), args[2], args[3])
+
+async function pullOnce(
   image: string,
   maxMb: number,
   log: (line: string) => void,

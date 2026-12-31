@@ -7,5 +7,7 @@ const token = process.env.NKSERV_AGENT_TOKEN
 if (!(await queryOne("SELECT 1 FROM users WHERE role = 'admin'"))) {
   if (!token) throw new Error('NKSERV_AGENT_TOKEN est nécessaire à la première installation')
   await insertDefaults(token)
+  // Lu par install.sh : il reste un compte à créer.
+  console.log('nouveau')
 }
 await pool.end()

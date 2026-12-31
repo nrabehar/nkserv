@@ -5,7 +5,7 @@ import { Form, SLUG, SubmitButton } from '@/components/common/Form'
 import { PickInput } from '@/components/common/PickInput'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { notify } from '@/lib/feedback'
+import { navigate } from '@/hooks/useRoute'
 import { uniqueName } from '@/lib/suggest'
 
 const IDEAS = ['site', 'boutique', 'api', 'outils', 'essais']
@@ -31,10 +31,10 @@ export function NewProjectDialog({ taken, onCreated }: Props) {
         </DialogHeader>
         <Form
           onSubmit={async (values) => {
-            await api.post('/projects', values)
+            const { id } = await api.post<{ id: string }>('/projects', values)
             await onCreated()
             setOpen(false)
-            notify('Projet créé')
+            navigate('projet', id)
           }}
         >
           <PickInput

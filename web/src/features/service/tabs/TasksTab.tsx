@@ -76,7 +76,7 @@ export function TasksTab({ service, reload: reloadService }: TabProps) {
                 <TextInput
                   label="Commande"
                   name="command"
-                  className="font-mono"
+                  className="[&_input]:font-mono"
                   defaultValue={data.releaseCommand ?? ''}
                   placeholder="npm run migrate"
                 />
@@ -101,6 +101,7 @@ export function TasksTab({ service, reload: reloadService }: TabProps) {
         </SettingList>
       )}
       <ListView
+        compact
         items={data.tasks}
         itemKey={(task) => task.id}
         search={(task) => `${task.name} ${task.command} ${scheduleLabel(task.schedule)}`}
@@ -127,7 +128,7 @@ export function TasksTab({ service, reload: reloadService }: TabProps) {
                   }}
                 >
                   <TextInput label="Nom" name="name" required maxLength={60} />
-                  <TextInput label="Commande" name="command" required className="font-mono" />
+                  <TextInput label="Commande" name="command" required className="[&_input]:font-mono" />
                   <PickInput
                     label="Fréquence, en temps universel"
                     name="schedule"

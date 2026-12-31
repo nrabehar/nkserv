@@ -2,10 +2,10 @@ import type { AdminOverview } from '@/api/types'
 import { AuditList } from '@/components/common/AuditList'
 import { Loading } from '@/components/common/Loading'
 import { PageHeader } from '@/components/common/PageHeader'
-import { SectionSwitch } from '@/components/layout/SectionSwitch'
 import { useResource } from '@/hooks/useResource'
 import { ADMIN_SECTIONS } from './sections.ts'
 import { AddressTab } from './tabs/AddressTab.tsx'
+import { DokployTab } from './tabs/DokployTab.tsx'
 import { PaymentsTab } from './tabs/PaymentsTab.tsx'
 import { PlansTab } from './tabs/PlansTab.tsx'
 import { ServersTab } from './tabs/ServersTab.tsx'
@@ -19,13 +19,13 @@ export function AdminPage({ tab = '' }: { tab?: string }) {
   return (
     <>
       <PageHeader title={section.label} />
-      <SectionSwitch label={section.label} icon={section.icon} />
       {tab === '' && <UsersTab users={data.users} plans={data.plans} reload={reload} />}
       {tab === 'offres' && <PlansTab plans={data.plans} reload={reload} />}
       {tab === 'serveurs' && <ServersTab servers={data.servers} reload={reload} />}
       {tab === 'domaine' && <AddressTab />}
       {tab === 'paiements' && <PaymentsTab />}
       {tab === 'mises-a-jour' && <UpdatesTab />}
+      {tab === 'dokploy' && <DokployTab />}
       {tab === 'journal' && <AuditList entries={data.audit} />}
     </>
   )

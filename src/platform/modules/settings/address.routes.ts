@@ -3,6 +3,7 @@ import { config } from '../../core/config.ts'
 import { HttpError } from '../../core/errors.ts'
 import { type ApiRequest } from '../../core/http.ts'
 import { audit } from '../audit/audit.service.ts'
+import { followAddress } from '../dokploy/dokploy.service.ts'
 import { saveAddress, savedAddress, setDirectAccess } from './address.service.ts'
 
 export async function addressRoutes(app: FastifyInstance) {
@@ -23,6 +24,8 @@ export async function addressRoutes(app: FastifyInstance) {
 
   app.put<ApiRequest>('/api/admin/address', async (req) => {
     await saveAddress(req.body ?? {})
+    // GitHub ne doit pas retarder ni faire échouer le changement d'adresse.
+    void followAddress().catch((error) => console.error('webhooks :', error.message))
     await audit(req, 'admin.domaine', String(req.body?.domain ?? ''))
     return { url: config.publicUrl }
   })

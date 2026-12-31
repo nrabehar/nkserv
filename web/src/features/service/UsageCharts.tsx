@@ -34,7 +34,7 @@ export function UsageCharts({ service }: { service: ServiceDetail }) {
         <CardDescription>
           <h2>{title}</h2>
         </CardDescription>
-        <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
+        <CardTitle className="text-foreground text-xl font-semibold tabular-nums">{value}</CardTitle>
         <CardDescription className="text-xs">{note}</CardDescription>
       </CardHeader>
       <CardContent>
@@ -78,8 +78,8 @@ export function UsageCharts({ service }: { service: ServiceDetail }) {
     </Card>
   )
   return (
-    <div className="grid gap-3 lg:col-span-2">
-      <div className="grid gap-4 xl:grid-cols-2">
+    <div className="grid gap-3 @3xl:col-span-2">
+      <div className="grid gap-4 @3xl:grid-cols-2">
         {block(
           'Processeur',
           formatShare(last.cpu, service.cpu),

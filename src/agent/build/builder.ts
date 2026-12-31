@@ -1,13 +1,14 @@
 import { agentConfig } from '../config.ts'
 import type { BuildSpec, DeploySpec, Limits } from '../../shared/types.ts'
 import { BuildContainer, CACHE_DIR } from './build-container.ts'
+import { isNetworkFailure, retryNetwork } from '../network-retry.ts'
 import { baseImages } from './base-images.ts'
 import { buildArgs, envFile } from './build-env.ts'
 import { createBuildLog } from './build-log.ts'
 import { exportImage, IMAGE_PATH } from './image-export.ts'
 import { fetchSource, SOURCE_DIR } from './source.ts'
 import { dockerConfig } from '../runtime/registry.ts'
-import { BUILDKIT_CONFIG, GENERATED_DOCKERFILES } from './templates.ts'
+import { BUILDKIT_CONFIG, GENERATED_DOCKERFILES, nodeMode, PYTHON_FILES } from './templates.ts'
 
 const HOME = '/home/user'
 type Log = (line: string) => void
@@ -48,7 +49,7 @@ export async function build(
     deadline = limit(pullTimeoutSec, `Téléchargement des images de base interrompu après ${pullTimeoutSec / 60} minutes`)
     // Ce temps n'est pas facturé : il dépend du réseau du serveur, pas de l'application.
     phase('pulling')
-    await pullBaseImages(container, `${dockerfile.directory}/${dockerfile.file}`, log)
+    await pullBaseImages(container, `${dockerfile.directory}/${dockerfile.file}`, log, signal)
     signal.throwIfAborted()
     phase('building')
     clearTimeout(deadline)
@@ -88,25 +89,35 @@ function createDiskCheck(container: BuildContainer, limits: Limits, stop: (reaso
   }
 }
 
+const NETWORK_ERROR = 'téléchargement coupé par le réseau du serveur. Relancez le déploiement dans quelques minutes'
+const lastError = (output: string) => output.trim().split('\n').at(-1) ?? ''
+
 /** Une image de base lente à télécharger ne doit pas compter comme du temps de construction. */
-async function pullBaseImages(container: BuildContainer, dockerfile: string, log: Log) {
+async function pullBaseImages(container: BuildContainer, dockerfile: string, log: Log, signal: AbortSignal) {
   const images = baseImages((await container.read(['cat', dockerfile])).out)
   for (const [index, image] of images.entries()) {
     log(`[nkserv] Téléchargement de l'image de base ${image}`)
     const directory = `${HOME}/warm-${index}`
     // La copie oblige BuildKit à déplier l'image, même sans interpréteur dedans.
     await container.writeFile(`${directory}/Dockerfile`, `FROM ${image}\nCOPY Dockerfile /.nkserv\n`)
-    const code = await container.run(
-      [
-        'buildctl-daemonless.sh',
-        'build',
-        '--progress=plain',
-        '--frontend=dockerfile.v0',
-        `--local=context=${directory}`,
-        `--local=dockerfile=${directory}`,
-      ],
-      ['BUILDKITD_FLAGS=--oci-worker-no-process-sandbox'],
-    )
+    const pull = async () => {
+      const code = await container.run(
+        [
+          'buildctl-daemonless.sh',
+          'build',
+          '--progress=plain',
+          '--frontend=dockerfile.v0',
+          `--local=context=${directory}`,
+          `--local=dockerfile=${directory}`,
+        ],
+        ['BUILDKITD_FLAGS=--oci-worker-no-process-sandbox'],
+      )
+      if (code && isNetworkFailure(lastError(container.tail))) throw new Error(lastError(container.tail))
+      return code
+    }
+    const code = await retryNetwork(pull, log, signal).catch((error) => {
+      throw signal.aborted ? error : new Error(`${image} : ${NETWORK_ERROR}`)
+    })
     // Sans gravité : la construction dira elle-même ce qui ne va pas.
     if (code) log('[nkserv] Image de base non préparée')
   }
@@ -131,15 +142,17 @@ async function runBuildkit(
       `--local=dockerfile=${directory}`,
       `--opt=filename=${file}`,
       `--secret=id=env,src=${secret}`,
-      ...buildArgs(source.env ?? {}),
+      ...buildArgs({ ...source.env, ...source.args }),
+      ...(source.target ? [`--opt=target=${source.target}`] : []),
       `--output=type=docker,name=${source.tag},dest=${IMAGE_PATH}`,
     ],
     ['BUILDKITD_FLAGS=--oci-worker-no-process-sandbox'],
   )
   if (code === 0) return
   const outOfMemory = code === 137 || (await container.ranOutOfMemory())
+  if (outOfMemory) throw new Error(`Build arrêté : mémoire dépassée (${limits.buildMemoryMb} Mo)`)
   throw new Error(
-    outOfMemory ? `Build arrêté : mémoire dépassée (${limits.buildMemoryMb} Mo)` : 'La construction a échoué, voir le journal',
+    isNetworkFailure(lastError(container.tail)) ? `Construction : ${NETWORK_ERROR}` : 'La construction a échoué, voir le journal',
   )
 }
 
@@ -166,9 +179,11 @@ async function detectMode(
   // PHP avant Node : un projet Laravel a les deux fichiers.
   if ((await exists('composer.json')) || (await exists('index.php'))) return 'php'
   if (await exists('go.mod')) return 'go'
-  if (await exists('package.json')) return 'node'
+  // Python avant Node : un projet Django a souvent un package.json pour ses styles.
+  for (const file of PYTHON_FILES) if (await exists(file)) return 'python'
+  if (await exists('package.json')) return nodeMode((await container.read(['cat', `${context}/package.json`])).out)
   if (await exists('index.html')) return 'static'
   throw new Error(
-    'Type d’application non reconnu : ajouter un Dockerfile, un composer.json, un go.mod, un package.json ou un index.html',
+    'Type d’application non reconnu : ajouter un Dockerfile, un package.json, un requirements.txt, un composer.json, un go.mod ou un index.html',
   )
 }

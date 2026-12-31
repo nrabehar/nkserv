@@ -38,6 +38,7 @@ export async function lockUser(id: string, db: Db): Promise<{ user: Row; limits:
 
 export const monthStart = "date_trunc('month', now())"
 
+/** Une même image ne compte qu'une fois, comme sur le disque. Celles des bases, choisies par la plateforme, ne comptent pas. */
 export async function getUsage(userId: string, db: Db = pool, except?: string) {
   const row = (await queryOne(
     `SELECT
@@ -45,7 +46,9 @@ export async function getUsage(userId: string, db: Db = pool, except?: string) {
     (SELECT count(DISTINCT hostname) FROM domains WHERE user_id = $1 AND NOT platform)::int AS domains,
     (SELECT coalesce(sum(memory_mb * replicas),0) FROM services WHERE user_id = $1 AND desired = 'running' AND id IS DISTINCT FROM $2)::int AS memory_mb,
     (SELECT coalesce(sum(size_mb),0) FROM volumes WHERE user_id = $1)::int AS volumes_mb,
-    (SELECT coalesce(sum(image_mb),0) FROM deployments WHERE user_id = $1 AND image_kept)::int AS images_mb,
+    (SELECT coalesce(sum(mb),0) FROM (
+      SELECT max(d.image_mb) AS mb FROM deployments d JOIN services s ON s.id = d.service_id
+      WHERE d.user_id = $1 AND d.image_kept AND s.kind <> 'database' GROUP BY d.snapshot->>'image', d.snapshot->'extra') images)::int AS images_mb,
     (SELECT coalesce(sum(size_mb),0) FROM backups WHERE user_id = $1 AND status = 'done')::int AS backups_mb,
     (SELECT coalesce(sum(quantity),0) FROM usage_daily WHERE user_id = $1 AND metric = 'build_minutes' AND day >= ${monthStart})::float AS build_minutes,
     (SELECT coalesce(sum(quantity),0) FROM usage_daily WHERE user_id = $1 AND metric = 'egress_gb' AND day >= ${monthStart})::float AS egress_gb`,

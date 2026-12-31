@@ -718,6 +718,52 @@ describe('veille, sessions, nommage et suppression de compte', { concurrency: 1 
     await rename(former)
   })
 
+  test('relie une base à une application, une seule fois et dans le même environnement', async () => {
+    const app = await stack.createService({
+      kind: 'image',
+      name: 'reliee',
+      image: 'traefik/whoami:v1.11',
+      port: 80,
+      deploy: false,
+    })
+    const base = await stack.createService({ kind: 'database', name: 'reserve', engine: 'postgres', deploy: false })
+    const link = (id: string, databaseId: string) => stack.demo.request('POST', `/api/services/${id}/link`, { databaseId })
+    const first = await link(app.id, base.id)
+    assert.deepEqual(first.body, { variable: 'DATABASE_URL', deployment: null })
+    assert.equal((await link(app.id, base.id)).body.variable, 'DATABASE_URL')
+    const { env } = await stack.service(app.id)
+    assert.deepEqual(env, { DATABASE_URL: (await stack.service(base.id)).connection })
+    assert.equal((await link(base.id, app.id)).status, 400)
+    // Un autre compte ne relie rien ici.
+    assert.equal((await stack.admin.request('POST', `/api/services/${app.id}/link`, { databaseId: base.id })).status, 404)
+    await stack.remove(app.id)
+    await stack.remove(base.id)
+  })
+
+  test('donne une adresse dès que la source est connue, et trouve le port écouté', async () => {
+    const domains = async (id: string) => (await stack.service(id)).domains
+    const later = await stack.demo.expect('POST', `/api/projects/${stack.projectId}/services`, {
+      kind: 'git',
+      name: 'adresse-plus-tard',
+      address: true,
+      deploy: false,
+    })
+    assert.equal((await domains(later.id)).length, 0)
+    const source = { kind: 'image', image: 'traefik/whoami:v1.11', port: 3000, address: true }
+    await stack.demo.expect('PATCH', `/api/services/${later.id}`, source)
+    const [domain] = await domains(later.id)
+    assert.match(domain.hostname, /^adresse-plus-tard-[0-9a-f]{8}\./)
+    assert.equal(domain.verified, true)
+    // Une adresse retirée ne revient pas à l'enregistrement suivant.
+    await stack.demo.expect('DELETE', `/api/domains/${domain.id}`)
+    await stack.demo.expect('PATCH', `/api/services/${later.id}`, source)
+    assert.equal((await domains(later.id)).length, 0)
+    const { id } = await stack.demo.expect('POST', `/api/services/${later.id}/deploy`, {})
+    await stack.waitForLive(later.id, id)
+    assert.equal((await stack.service(later.id)).config.port, 80)
+    await stack.remove(later.id)
+  })
+
   test('supprime un compte avec ses applications', async () => {
     // Les comptes d'essai d'exécutions précédentes partent d'abord.
     for (const account of (await stack.admin.expect('GET', '/api/admin')).users)
@@ -759,7 +805,8 @@ describe('mises à jour', { concurrency: 1 }, () => {
     assert.deepEqual([state.latest, state.available, state.canApply], ['v99.1.0', true, true])
     assert.equal((await request('v99.2.0')).status, 400)
     assert.equal((await request('v99.1.0')).status, 200)
-    assert.equal(readFileSync(join(UPDATE_DIR, 'update-request'), 'utf8'), 'v99.1.0\n')
+    // Deuxième ligne : le jeton du dépôt, absent ici.
+    assert.equal(readFileSync(join(UPDATE_DIR, 'update-request'), 'utf8'), 'v99.1.0\n\n')
     assert.equal((await stack.admin.expect('GET', '/api/admin/update')).progress.state, 'demandée')
     assert.equal((await request('v99.1.0')).status, 400)
   })
@@ -926,7 +973,8 @@ describe('environnements', { concurrency: 1 }, () => {
     await stack.remove(production.id)
     const moved = await stack.demo.expect('POST', `/api/services/${copy.id}/move`, { environmentId: stack.projectId })
     await stack.waitForLive(copy.id, moved.deployment)
-    assert.equal(networks(copy.id), `nk-p-${stack.projectId}`)
+    // L'ancienne version reste quelques secondes, le temps que le proxy bascule.
+    await waitFor('réseau de production', async () => networks(copy.id) === `nk-p-${stack.projectId}`)
     await stack.demo.expect('DELETE', `/api/environments/${staging.id}`)
     await stack.remove(copy.id)
     await stack.demo.expect('PUT', `${base}/env`, { env: {} })
@@ -965,18 +1013,23 @@ describe('application GitHub', { concurrency: 1 }, () => {
     const asked = await fetch(`${BASE_URL}/api/admin/github-app/manifest`, {
       method: 'POST',
       headers: { cookie: stack.admin.cookie, origin: ORIGIN, 'content-type': 'application/json' },
-      body: '{}',
+      body: JSON.stringify({ returnTo: 'service/abc' }),
     })
     const { action } = (await asked.json()) as { action: string }
     const back = `/api/git/github/created?code=code-application&state=${stateOf(action)}`
     assert.match((await visit(back, '')).headers.get('location')!, /github=refuse/)
-    assert.match((await visit(back, cookieOf(asked))).headers.get('location')!, /github=cree/)
+    // L'application créée, GitHub enchaîne sur le choix des dépôts puis rend l'écran de départ.
+    const made = await visit(back, cookieOf(asked))
+    const install = made.headers.get('location')!
+    assert.match(install, /\/apps\/nkserv-essai\/installations\/new/)
+    const next = `/api/git/github/callback?code=bon-code&installation_id=11&state=${stateOf(install)}`
+    assert.match((await visit(next, cookieOf(made))).headers.get('location')!, /github=connecte#\/service\/abc$/)
     assert.equal((await stack.demo.expect('GET', '/api/git/github')).app.name, 'nkserv-essai')
 
-    const start = await visit('/api/git/github/connect', stack.demo.cookie)
+    const start = await visit('/api/git/github/connect?retour=https://pirate.test', stack.demo.cookie)
     const state = stateOf(start.headers.get('location')!)
     const done = await visit(`/api/git/github/callback?code=bon-code&state=${state}`, cookieOf(start))
-    assert.match(done.headers.get('location')!, /github=connecte/)
+    assert.match(done.headers.get('location')!, /github=connecte#\/integrations\/depots$/)
     const connections = (await stack.demo.expect('GET', '/api/git/connections')).filter((entry: any) => entry.app)
     assert.deepEqual(connections.map((entry: any) => entry.login).sort(), ['mon-equipe', 'moi'].sort())
     const mine = connections.find((entry: any) => entry.login === 'moi')

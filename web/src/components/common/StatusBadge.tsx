@@ -10,7 +10,9 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-type Tone = 'success' | 'warning' | 'danger' | 'neutral'
+import type { ReactNode } from 'react'
+
+export type Tone = 'success' | 'warning' | 'danger' | 'neutral'
 type Status = { tone: Tone; icon: LucideIcon; label: string; spin?: boolean }
 
 const busy = (label: string): Status => ({ tone: 'warning', icon: LoaderCircle, label, spin: true })
@@ -52,13 +54,15 @@ const TONES: Record<Tone, string> = {
   neutral: 'text-muted-foreground',
 }
 
+export const statusOf = (status: string): Status => STATUSES[status] ?? { tone: 'neutral', icon: CircleDashed, label: status }
+
 /** L'icône et le texte disent l'état ; la couleur ne fait que le renforcer. */
-export function StatusBadge({ status, className }: { status: string; className?: string }) {
-  const { tone, icon: Icon, label, spin } = STATUSES[status] ?? { tone: 'neutral', icon: CircleDashed, label: status }
+export function StatusBadge({ status, label: short, className }: { status: string; label?: ReactNode; className?: string }) {
+  const { tone, icon: Icon, label, spin } = statusOf(status)
   return (
     <span className={cn('inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap', TONES[tone], className)}>
       <Icon className={cn('size-3.5', spin && 'animate-spin')} aria-hidden />
-      {label}
+      {short ?? label}
     </span>
   )
 }

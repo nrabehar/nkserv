@@ -15,6 +15,12 @@ const USAGE = `nkserv <commande>
   logs <projet/service>       journaux en direct
   env <projet/service> [NOM=valeur ...]
                               affiche les noms des variables, ou en ajoute
+  dokploy                     reprend les projets d'un serveur Dokploy, sans le modifier
+                              (DOKPLOY_URL et DOKPLOY_TOKEN : adresse et clé d'API)
+      --projet <nom>          un seul projet
+      --appliquer             crée les projets ; sans elle, simple aperçu
+      --donnees               copie aussi bases et volumes (sur le serveur Dokploy)
+      --ecraser               remplace les données des services déjà repris
 
 Variables d'environnement : NKSERV_URL et NKSERV_TOKEN remplacent « login ».`
 
@@ -107,13 +113,34 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     console.log('Enregistré. Redéployez pour appliquer.')
   },
 }
+commands.dokploy = async () => {
+  const { DOKPLOY_URL: url, DOKPLOY_TOKEN: token } = process.env
+  if (!url || !token) throw new Error('DOKPLOY_URL et DOKPLOY_TOKEN attendus')
+  const apply = values.appliquer === true
+  const options = { apply, data: values.donnees === true, overwrite: values.ecraser === true, project: values.projet as string }
+  // Chargé ici seulement : les autres commandes n'en ont pas besoin.
+  const { migrate } = await import('./dokploy/migrate.ts').catch((error) => {
+    if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error
+    throw new Error('Dépendances absentes : lancer « npm ci --omit=dev » dans le dossier de nkserv')
+  })
+  if (await migrate({ url, token }, apply ? settings() : undefined, options)) process.exitCode = 1
+}
 for (const action of ['start', 'stop', 'restart'])
   commands[action] = async ([address]) => {
     await request(`/services/${(await findService(address)).id}/${action}`, 'POST', {})
     console.log('Fait.')
   }
 
-const { positionals } = parseArgs({ allowPositionals: true, strict: false })
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  strict: false,
+  options: {
+    projet: { type: 'string' },
+    appliquer: { type: 'boolean' },
+    donnees: { type: 'boolean' },
+    ecraser: { type: 'boolean' },
+  },
+})
 const [name = '', ...args] = positionals
 try {
   if (!Object.hasOwn(commands, name)) console.log(USAGE)

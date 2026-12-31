@@ -2,35 +2,24 @@ import { GitBranch, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '@/api/client'
 import { confirm } from '@/components/common/confirm'
-import { Form, SubmitButton, TextInput } from '@/components/common/Form'
 import { byText, ListView } from '@/components/common/ListView'
 import { Panel } from '@/components/common/Panel'
-import { PasteButton } from '@/components/common/PasteButton'
 import { PickInput } from '@/components/common/PickInput'
 import { Button } from '@/components/ui/button'
-import { GithubConnect, useGithubOutcome } from '@/features/account/GithubConnect'
+import { GithubConnect } from '@/features/account/GithubConnect'
+import { TokenConnect } from '@/features/account/TokenConnect'
 import { useResource } from '@/hooks/useResource'
-import { notify, runAction } from '@/lib/feedback'
+import { runAction } from '@/lib/feedback'
 
-type Connection = { id: string; provider: 'github' | 'gitlab'; baseUrl: string; login: string }
+type Connection = { id: string; provider: 'github' | 'gitlab'; baseUrl: string; login: string; app: boolean }
 
 const PROVIDERS = [
   { value: 'github', label: 'GitHub' },
   { value: 'gitlab', label: 'GitLab' },
 ]
-const TOKEN_PAGES = {
-  github: {
-    url: 'https://github.com/settings/tokens/new?scopes=repo,admin:repo_hook&description=nkserv',
-    scopes: 'repo et admin:repo_hook',
-  },
-  gitlab: { url: 'https://gitlab.com/-/user_settings/personal_access_tokens?name=nkserv&scopes=api', scopes: 'api' },
-}
-
 export function ForgesPanel() {
   const { data, reload } = useResource<Connection[]>('/git/connections')
   const [provider, setProvider] = useState<'github' | 'gitlab'>('github')
-  const [token, setToken] = useState('')
-  useGithubOutcome()
   const remove = async (connection: Connection) => {
     const accepted = await confirm({
       title: 'Retirer cette connexion ?',
@@ -74,49 +63,19 @@ export function ForgesPanel() {
             )}
           </ListView>
         )}
-        <GithubConnect />
+        <GithubConnect more={data?.some((connection) => connection.app)} />
         <details>
           <summary className="cursor-pointer text-sm">GitLab, ou GitHub avec un jeton</summary>
           <div className="pt-3">
-            <Form
-              onSubmit={async (values) => {
-                await api.post('/git/connections', values)
-                notify('Compte connecté')
-                setToken('')
-                await reload()
-              }}
-            >
+            <div className="grid gap-4">
               <PickInput
                 label="Forge"
-                name="provider"
                 options={PROVIDERS}
                 value={provider}
                 onValueChange={(value) => setProvider(value as 'github' | 'gitlab')}
               />
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-                <TextInput
-                  label="Jeton d’accès personnel"
-                  name="token"
-                  type="password"
-                  autoComplete="off"
-                  required
-                  value={token}
-                  onChange={(event) => setToken(event.target.value)}
-                />
-                <PasteButton onPaste={setToken} />
-              </div>
-              <p className="text-muted-foreground text-xs">
-                <a className="underline" href={TOKEN_PAGES[provider].url} target="_blank" rel="noreferrer">
-                  Créer le jeton
-                </a>{' '}
-                avec les droits {TOKEN_PAGES[provider].scopes}.
-              </p>
-              <details>
-                <summary className="cursor-pointer text-xs">Serveur auto-hébergé</summary>
-                <TextInput className="mt-2" label="Adresse" name="baseUrl" type="url" placeholder="https://git.exemple.org" />
-              </details>
-              <SubmitButton className="justify-self-end">Connecter</SubmitButton>
-            </Form>
+              <TokenConnect key={provider} provider={provider} onConnected={reload} />
+            </div>
           </div>
         </details>
       </div>

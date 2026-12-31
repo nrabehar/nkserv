@@ -4,14 +4,14 @@ import { SITE_USER } from '../domains/proxy-config.ts'
 import type { FastifyInstance } from 'fastify'
 import { config } from '../../core/config.ts'
 import { decrypt, encrypt, randomToken } from '../../core/crypto.ts'
-import { type Db, queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
+import { queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
 import { HttpError } from '../../core/errors.ts'
 import { type ApiRequest, openEventStream } from '../../core/http.ts'
 import { findOwned, findShared } from '../../core/ownership.ts'
 import { badRequest, parseChoice, parseSlug, parseString, parseInteger } from '../../core/validation.ts'
 import { audit } from '../audit/audit.service.ts'
 import { databaseEnv, databaseUrl } from '../databases/engines.ts'
-import { enqueueDeployment } from '../deployments/deployment.service.ts'
+import { deployService } from '../deployments/deploy-service.ts'
 import { environmentOf } from '../environments/environments.service.ts'
 import { deploymentView } from '../deployments/deployment.view.ts'
 import { appUrl } from '../domains/app-url.ts'
@@ -23,11 +23,12 @@ import { ownConnection, tokenFor } from '../git/connections.service.ts'
 import { githubApp } from '../git/github-app.service.ts'
 import { createWebhook, repositoryPath } from '../git/forge.ts'
 import { destroyService } from './service.removal.ts'
-import { parseServiceInput } from './service.input.ts'
+import { addVolume, isConfigured, parseServiceInput } from './service.input.ts'
 import { parseEnv } from './service.validation.ts'
 import { measuredUsage } from '../metrics/live.ts'
 import { advise } from './resource-advice.ts'
 import { serviceView } from './service.view.ts'
+import { addPlatformAddress } from '../domains/platform-address.ts'
 import { appsDomainOf } from '../servers/apps-domain.ts'
 
 export async function servicesRoutes(app: FastifyInstance) {
@@ -36,9 +37,9 @@ export async function servicesRoutes(app: FastifyInstance) {
     const body = req.body ?? {}
     const kind = parseChoice(body.kind, 'Type', ['image', 'git', 'compose', 'database'])
     const name = parseSlug(body.name, 'Nom')
-    const input = parseServiceInput(kind, body)
-    const password = randomToken(24)
-    const env = { ...parseEnv(body.env ?? {}), ...(kind === 'database' ? databaseEnv(input.config.engine!, password) : {}) }
+    const given = parseEnv(body.env ?? {})
+    const input = parseServiceInput(kind, body, undefined, given)
+    const env = { ...given, ...(kind === 'database' ? databaseEnv(input.config.engine!, randomToken(24)) : {}) }
     if (input.config.url && !config.allowPrivateGit) await assertPublicGitUrl(input.config.url)
     const { connection, appConnection, gitToken } = await gitAccess(body, req.user.id, input.config.url)
     const hookSecret = randomToken()
@@ -72,14 +73,15 @@ export async function servicesRoutes(app: FastifyInstance) {
       )
       if (!created) return badRequest('Un service porte déjà ce nom')
       for (const volume of input.volumes) await addVolume(db, created, volume)
+      if (body.address === true) await addPlatformAddress(db, created)
       return created
     })
     await audit(req, 'service.creer', service.id, { kind })
     // La forge doit pouvoir joindre la plateforme : sinon le webhook reste à poser à la main.
     let hookInstalled = await installWebhook(connection, input.config.url, service.id, hookSecret)
-    const deployment = body.deploy === false ? null : (await enqueueDeployment(service, 'création')).id
+    const deployment = body.deploy === false ? null : (await deployService(service, 'création')).id
     // L'application GitHub reçoit les push sans webhook à poser, si elle est joignable.
-    if (appConnection) hookInstalled = !!(await githubApp())?.webhooks
+    if (appConnection) hookInstalled = await pushAnnounced(appConnection)
     return { id: service.id, deployment, hookInstalled }
   })
 
@@ -110,11 +112,12 @@ export async function servicesRoutes(app: FastifyInstance) {
       })
   }
 
-  const addVolume = (db: Db, service: Row, volume: { name: string; path: string; sizeMb: number }) =>
-    db.query(
-      'INSERT INTO volumes(service_id, user_id, name, mount_path, size_mb) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',
-      [service.id, service.user_id, volume.name, volume.path, volume.sizeMb],
-    )
+  /** Une application reprise de Dokploy a son propre webhook. */
+  async function pushAnnounced(connectionId: string | null) {
+    if (!connectionId) return false
+    const connection = await queryOne('SELECT app_enc FROM git_connections WHERE id = $1', [connectionId])
+    return !!connection?.app_enc || !!(await githubApp())?.webhooks
+  }
 
   const sizeAdvice = (service: Row, units: { oomKilled: boolean }[]) =>
     advise(
@@ -141,6 +144,7 @@ export async function servicesRoutes(app: FastifyInstance) {
       access: service.access,
       maintenance: service.maintenance,
       maintenancePage: { title: service.maintenance_title ?? '', message: service.maintenance_message ?? '' },
+      redirects: service.redirects,
       mainDomain: service.main_domain,
       protection:
         secrets && service.auth_enc
@@ -152,6 +156,9 @@ export async function servicesRoutes(app: FastifyInstance) {
         secrets && service.kind === 'compose' && service.config.composeEnc ? decrypt(service.config.composeEnc) : undefined,
       connection: secrets && service.kind === 'database' ? databaseUrl(service, password) : undefined,
       hasGitToken: service.access === 'owner' && !!service.git_token_enc,
+      connectionId: service.access === 'owner' ? service.git_connection_id : null,
+      // L'application GitHub annonce les push elle-même.
+      pushAnnounced: await pushAnnounced(service.git_connection_id),
       hook:
         service.access === 'owner' && service.config.url
           ? { url: `${config.publicUrl}/hooks/${service.id}`, secret: decrypt(service.hook_secret_enc) }
@@ -206,7 +213,7 @@ export async function servicesRoutes(app: FastifyInstance) {
       body.kind !== undefined && ['git', 'image'].includes(service.kind)
         ? parseChoice(body.kind, 'Type', ['git', 'image'])
         : service.kind
-    const input = parseServiceInput(kind, body, service)
+    const input = parseServiceInput(kind, body, service, body.env === undefined ? undefined : parseEnv(body.env))
     if (input.config.url && !config.allowPrivateGit) await assertPublicGitUrl(input.config.url)
     const replicas = body.replicas === undefined ? service.replicas : parseInteger(body.replicas, 'Instances', 1, 5)
     if (replicas > 1) {
@@ -259,6 +266,14 @@ export async function servicesRoutes(app: FastifyInstance) {
           kind,
         ],
       )
+      // La source vient d'être choisie : l'adresse suit, sans étape de plus.
+      const reachable = isConfigured(service.kind, service.config)
+      if (
+        body.address === true &&
+        !reachable &&
+        !(await queryOne('SELECT 1 FROM domains WHERE service_id = $1', [service.id], db))
+      )
+        await addPlatformAddress(db, { ...service, kind, config: input.config })
     })
     if (picked) await installWebhook(picked.connection, input.config.url, service.id, decrypt(service.hook_secret_enc))
     await audit(req, 'service.modifier', service.id, { champs: Object.keys(body) })
@@ -319,9 +334,10 @@ export async function servicesRoutes(app: FastifyInstance) {
         ])
       })
     else await queryMany("UPDATE services SET desired = 'stopped', asleep = false WHERE id = $1", [service.id])
+    const deploymentId = service.current_deployment ?? undefined
     await (action === 'restart'
-      ? askAgent(serverId, 'restart', { serviceId: service.id })
-      : askAgent(serverId, 'setRunning', { serviceId: service.id, run: action === 'start' }))
+      ? askAgent(serverId, 'restart', { serviceId: service.id, deploymentId })
+      : askAgent(serverId, 'setRunning', { serviceId: service.id, run: action === 'start', deploymentId }))
     await audit(req, `service.${action}`, service.id)
     return { ok: true }
   })

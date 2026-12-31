@@ -1,5 +1,6 @@
 import { Package } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { ENGINE_ICONS } from '@/components/common/ServiceIcon'
 import { byText, ListView } from '@/components/common/ListView'
 import { type Template, TEMPLATES } from './templates.ts'
 
@@ -38,7 +39,7 @@ export function TemplateGrid({ onPick, actions, compact }: Props) {
                 className="group flex w-full items-center gap-3 p-4 text-left"
               >
                 <span className="bg-muted group-hover:bg-primary group-hover:text-primary-foreground grid size-9 shrink-0 place-items-center rounded-md font-mono text-sm uppercase transition-colors">
-                  {template.label.slice(0, 2)}
+                  <Logo template={template} />
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium">{template.label}</span>
@@ -51,4 +52,9 @@ export function TemplateGrid({ onPick, actions, compact }: Props) {
       )}
     </ListView>
   )
+}
+
+function Logo({ template }: { template: Template }) {
+  const Icon = template.kind === 'database' ? ENGINE_ICONS[template.engine] : undefined
+  return Icon ? <Icon className="size-5" /> : template.label.slice(0, 2)
 }

@@ -5,7 +5,11 @@ import type { BuildContainer } from './build-container.ts'
 export const SOURCE_DIR = '/home/user/src'
 
 /** Récupère un seul commit, en HTTPS, sans redirection, sous-module ni crochet. */
-export async function fetchSource(container: BuildContainer, build: BuildSpec, log: (line: string) => void) {
+export async function fetchSource(
+  container: BuildContainer,
+  build: Pick<BuildSpec, 'url' | 'ref' | 'token'>,
+  log: (line: string) => void,
+) {
   log(`[nkserv] Récupération de ${build.url} (${build.ref})`)
   await container.read(['git', 'init', '-q', SOURCE_DIR])
   const fetch = ['fetch', '--progress', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', build.url, build.ref]

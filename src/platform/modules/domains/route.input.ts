@@ -1,16 +1,14 @@
-import { decrypt } from '../../core/crypto.ts'
 import { type Row } from '../../core/database.ts'
 import { badRequest, parseInteger, parseString } from '../../core/validation.ts'
-import { parseCompose } from '../services/compose.parser.ts'
+import { frontUnit, storedUnits } from '../services/compose.parser.ts'
 
 /** Les conteneurs d'un service Compose vers lesquels un domaine peut mener. */
-export const composeTargets = (service: Row): { name: string; port: number | null }[] =>
-  (service.config.composeEnc ? parseCompose(decrypt(service.config.composeEnc), { cpu: 0.25, memoryMb: 128 }) : []).map(
-    (unit) => ({
-      name: unit.name,
-      port: unit.port ?? null,
-    }),
-  )
+export function composeTargets(service: Row): { name: string; port: number | null; front: boolean }[] {
+  if (!service.config.composeEnc) return []
+  const { units } = storedUnits(service)
+  const front = units.find((unit) => unit.name === service.config.webUnit) ?? frontUnit(units)
+  return units.map((unit) => ({ name: unit.name, port: unit.port ?? null, front: unit === front }))
+}
 
 // Pas de guillemet inversé ni d'espace : le chemin entre tel quel dans une règle du proxy.
 const PATH = /^(\/[A-Za-z0-9._~-]+)*\/?$/

@@ -1,4 +1,4 @@
-import { Box, LayoutGrid, Plus, Search } from 'lucide-react'
+import { Box, Boxes, LayoutGrid, Plus, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Me, Project } from '@/api/types'
 import { Button } from '@/components/ui/button'
@@ -14,7 +14,7 @@ import {
 import { createService } from '@/features/new-service/create-service'
 import { navigate } from '@/hooks/useRoute'
 import { useResource } from '@/hooks/useResource'
-import { navigation } from './navigation.ts'
+import { INFRASTRUCTURE, NAVIGATION, OVERVIEW, settings } from './navigation.ts'
 
 /** Aller à n'importe quel service ou page au clavier. */
 export function CommandMenu({ role }: { role: Me['role'] }) {
@@ -37,13 +37,13 @@ export function CommandMenu({ role }: { role: Me['role'] }) {
     <>
       <Button
         variant="outline"
-        className="text-muted-foreground justify-start gap-2 sm:w-56"
+        className="text-muted-foreground bg-sidebar h-8 justify-start gap-2 px-2 xl:w-52"
         onClick={() => setOpen(true)}
         aria-label="Rechercher"
       >
         <Search />
-        <span className="hidden sm:inline">Rechercher</span>
-        <kbd className="bg-muted ml-auto hidden rounded border px-1.5 font-mono text-[10px] sm:inline">Ctrl K</kbd>
+        <span className="hidden xl:inline">Rechercher…</span>
+        <kbd className="bg-muted ml-auto hidden h-5 rounded px-1.5 font-sans text-[11px] leading-5 xl:inline">Ctrl K</kbd>
       </Button>
       <CommandDialog open={open} onOpenChange={setOpen} title="Rechercher" description="Aller à un service ou une page">
         <Command>
@@ -91,13 +91,23 @@ export function CommandMenu({ role }: { role: Me['role'] }) {
                   <Plus /> {label}
                 </CommandItem>
               ))}
-              {navigation(role)
-                .flatMap((group) => group.items)
-                .map((item) => (
-                  <CommandItem key={item.to} onSelect={() => go(item.to)}>
-                    <item.icon /> {item.label}
+              {NAVIGATION.filter((item) => !item.also || item.to === 'projets').map((item) => (
+                <CommandItem key={item.to} onSelect={() => go(item.to)}>
+                  <item.icon /> {item.label}
+                </CommandItem>
+              ))}
+              {[...OVERVIEW, ...INFRASTRUCTURE].map((view) => (
+                <CommandItem key={view.page} value={`page ${view.label}`} onSelect={() => go(view.page)}>
+                  <Boxes /> {view.label}
+                </CommandItem>
+              ))}
+              {settings(role).flatMap((group) =>
+                group.items.map((item) => (
+                  <CommandItem key={item.to} value={`${group.label} ${item.label}`} onSelect={() => go(item.to)}>
+                    <group.icon /> {item.label}
                   </CommandItem>
-                ))}
+                )),
+              )}
             </CommandGroup>
           </CommandList>
         </Command>

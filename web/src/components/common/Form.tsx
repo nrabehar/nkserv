@@ -7,7 +7,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { runAction } from '@/lib/feedback'
-import { Combo } from './Combo.tsx'
+import { type Choice, Combo } from './Combo.tsx'
 
 export type FormValues = Record<string, string>
 
@@ -112,7 +112,7 @@ export function TextArea({
   )
 }
 
-export type Option = { value: string; label: string }
+export type Option = Choice
 type SelectProps = Labelled & {
   name?: string
   options: Option[]

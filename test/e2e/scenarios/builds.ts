@@ -52,6 +52,34 @@ export function buildScenario(stack: Stack) {
     await showsVersion('version-1')
   })
 
+  // Sans Dockerfile : le langage est reconnu et le résultat répond sur le port donné.
+  const languages = {
+    python: {
+      'requirements.txt': '',
+      Procfile: 'web: python -m http.server $PORT --directory pages\n',
+      'pages/index.html': 'python',
+    },
+    site: {
+      'package.json': JSON.stringify({ name: 's', scripts: { build: 'mkdir dist && echo site > dist/index.html' } }),
+    },
+  }
+  for (const [name, files] of Object.entries(languages))
+    test(`construit sans Dockerfile : ${name}`, async () => {
+      stack.git.branch(`langage-${name}`, files)
+      const { id, deployment } = await stack.createService({
+        kind: 'git',
+        name: `langage-${name}`,
+        url: REPOSITORY_URL,
+        branch: `langage-${name}`,
+        memoryMb: 128,
+        cpu: 0.25,
+      })
+      await stack.waitForLive(id, deployment)
+      const { domains } = await stack.service(id)
+      await waitFor(name, async () => (await stack.visit(domains[0].hostname)).body.trim() === name)
+      await stack.remove(id)
+    })
+
   const refusals = [
     {
       title: 'trop long',

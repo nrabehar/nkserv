@@ -90,6 +90,16 @@ export async function cancelDeployment(deployment: Row) {
     await askAgent(deployment.server_id, 'cancel', { deploymentId: deployment.id })
 }
 
+/** Au retour d'un serveur : ce qui a été déclaré échoué pendant la coupure y tourne peut-être encore. */
+export async function cancelAbandoned(serverId: string) {
+  const ended = await queryMany(
+    `SELECT id FROM deployments WHERE server_id = $1 AND status IN ('failed','canceled')
+     AND started_at IS NOT NULL AND finished_at > now() - interval '1 day'`,
+    [serverId],
+  )
+  await Promise.all(ended.map(({ id }) => askAgent(serverId, 'cancel', { deploymentId: id })))
+}
+
 /** Au démarrage : ce qui était en cours est repris une fois, puis déclaré en échec. */
 export async function recoverDeployments() {
   for (const deployment of await queryMany("SELECT id, attempt FROM deployments WHERE status IN ('building','deploying')")) {

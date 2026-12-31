@@ -2,9 +2,12 @@
 import { queryMany } from './core/database.ts'
 import { enforceSubscriptions } from './modules/billing/subscription.service.ts'
 import { ingestSamples } from './modules/billing/usage.ts'
-import { runScheduledBackups } from './modules/databases/backups.service.ts'
+import { discardFailedBackups, runScheduledBackups } from './modules/databases/backups.service.ts'
+import { verifyPendingDomains } from './modules/domains/verification.service.ts'
 import { wakeQueue } from './modules/deployments/deployment.queue.ts'
+import { cancelAbandoned } from './modules/deployments/deployment.service.ts'
 import { watchOutages } from './modules/notifications/outage-watch.ts'
+import { applyLimitsToServer } from './modules/quotas/apply-limits.ts'
 import { agentEvents } from './modules/servers/agent-hub.ts'
 import { reconcileServer } from './modules/servers/reconciler.ts'
 import { runDueTasks } from './modules/tasks/tasks.service.ts'
@@ -43,7 +46,20 @@ const logFailure = (name: string) => (error: unknown) => console.error(`${name} 
 /** Renvoie la fonction d'arrêt. */
 export function startJobs(): () => void {
   agentEvents.on('samples', (serverId, samples) => void ingestSamples(serverId, samples).catch(logFailure('mesure')))
-  agentEvents.on('containers', (serverId) => void reconcileServer(serverId).catch(logFailure('rapprochement')))
+  // Le rapprochement attend que les déploiements abandonnés soient annulés, pour ne rien relancer à côté d'eux.
+  const settled = new Map<string, Promise<void>>()
+  agentEvents.on('online', (serverId) =>
+    settled.set(serverId, cancelAbandoned(serverId).catch(logFailure('déploiements abandonnés'))),
+  )
+  agentEvents.on('online', (serverId) => void discardFailedBackups(serverId).catch(logFailure('sauvegardes')))
+  agentEvents.on('online', (serverId) => void applyLimitsToServer(serverId).catch(logFailure('plafonds')))
+  agentEvents.on(
+    'containers',
+    (serverId) =>
+      void Promise.resolve(settled.get(serverId))
+        .then(() => reconcileServer(serverId))
+        .catch(logFailure('rapprochement')),
+  )
   agentEvents.on('containers', (serverId) => void watchOutages(serverId).catch(logFailure('surveillance')))
   agentEvents.on('online', () => wakeQueue())
   agentEvents.on('online', () => void configureProxy().catch(logFailure('proxy')))
@@ -52,6 +68,7 @@ export function startJobs(): () => void {
     every('volumes', interval('NKSERV_VOLUME_MS', 120_000), checkVolumes),
     every('sauvegardes', interval('NKSERV_BACKUP_CHECK_MS', 60_000), runScheduledBackups),
     every('veille', interval('NKSERV_SLEEP_MS', 60_000), sleepIdleServices),
+    every('domaines', interval('NKSERV_DOMAIN_CHECK_MS', 60_000), () => verifyPendingDomains()),
     every('tâches', 20_000, () => runDueTasks()),
     every('ménage', 3_600_000, purgeExpired),
   ]

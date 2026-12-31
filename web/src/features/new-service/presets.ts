@@ -27,12 +27,13 @@ export const IMAGE_PRESETS: ImagePreset[] = [
   { image: 'ghost:5-alpine', label: 'Ghost', name: 'ghost', port: 2368, memoryMb: 512, volume: '/var/lib/ghost/content' },
 ]
 
+/** Les versions, de la plus récente à la plus ancienne, comme `ENGINES` de la plateforme. */
 export const ENGINES = [
-  { value: 'postgres', label: 'PostgreSQL 18' },
-  { value: 'mysql', label: 'MySQL 8.4' },
-  { value: 'redis', label: 'Redis 8' },
-  { value: 'mariadb', label: 'MariaDB 11' },
-  { value: 'mongodb', label: 'MongoDB 8' },
+  { value: 'postgres', label: 'PostgreSQL', versions: ['18', '17', '16', '15'] },
+  { value: 'mysql', label: 'MySQL', versions: ['8.4', '8.0'] },
+  { value: 'redis', label: 'Redis', versions: ['8', '7'] },
+  { value: 'mariadb', label: 'MariaDB', versions: ['11.8', '11.4', '10.11'] },
+  { value: 'mongodb', label: 'MongoDB', versions: ['8', '7'] },
 ]
 
 export const COMPOSE_TEMPLATES = [

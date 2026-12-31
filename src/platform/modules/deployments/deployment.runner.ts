@@ -1,7 +1,8 @@
+import { allFiles, filesOf } from '../services/service.files.ts'
 import { EventEmitter } from 'node:events'
 import { type DeploySpec } from '../../../shared/types.ts'
 import { config } from '../../core/config.ts'
-import { decrypt } from '../../core/crypto.ts'
+import { decrypt, encrypt } from '../../core/crypto.ts'
 import { queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
 import { recordUsage } from '../billing/usage.ts'
 import { repositoryToken } from '../git/connections.service.ts'
@@ -54,6 +55,7 @@ export async function runDeployment(deployment: Row) {
     const limits = mergeLimits(deployment)
     log(`[nkserv] Initialisation du déploiement de « ${service.name} »`)
     const plan: DeploymentPlan = JSON.parse(decrypt(deployment.snapshot.enc))
+    if (plan.ignored?.length) log(`[nkserv] Options du fichier Compose sans effet ici : ${plan.ignored.join(', ')}`)
     const env = service.env_enc ? JSON.parse(decrypt(service.env_enc)) : {}
     const project = await queryOne('SELECT env_enc FROM projects WHERE id = $1', [service.project_id])
     const environment = await queryOne('SELECT env_enc FROM environments WHERE id = $1', [service.environment_id])
@@ -64,6 +66,7 @@ export async function runDeployment(deployment: Row) {
         source?.env_enc ? JSON.parse(decrypt(source.env_enc)) : {},
       ),
     )
+    const files = allFiles(service)
     const usage = await getUsage(deployment.user_id)
     const token = await repositoryToken(service)
     if (token) secrets.push(token)
@@ -85,6 +88,7 @@ export async function runDeployment(deployment: Row) {
       registries,
       units: plan.units.map((unit) => ({
         ...unit,
+        files: filesOf(files, unit.alias ?? unit.name),
         env: {
           ...(plan.web?.unit === (unit.alias ?? unit.name) && service.kind !== 'compose' ? { PORT: String(plan.web.port) } : {}),
           // Les variables partagées, que le service peut remplacer.
@@ -98,7 +102,7 @@ export async function runDeployment(deployment: Row) {
     }
     for (const unit of spec.units)
       log(`[nkserv] « ${unit.name} » : ${unit.cpu.toLocaleString('fr-FR')} cœur, ${unit.memoryMb} Mo`)
-    const result = await callAgent<{ imageMb: number }>(deployment.server_id, 'deploy', spec, (event) => {
+    const result = await callAgent<{ imageMb: number; webPort?: number }>(deployment.server_id, 'deploy', spec, (event) => {
       if (event.log) log(event.log)
       if (event.phase === 'pulling') pullStarted = Date.now()
       if (event.phase === 'building' && pullStarted) {
@@ -117,6 +121,18 @@ export async function runDeployment(deployment: Row) {
         [deployment.id, result.imageMb],
       )
       await db.query('UPDATE services SET current_deployment = $2 WHERE id = $1', [service.id, deployment.id])
+      if (plan.web && result.webPort && result.webPort !== plan.web.port) {
+        // Le port trouvé vaut pour cette version, un retour vers elle, et les déploiements suivants.
+        const web = { ...plan.web, port: result.webPort }
+        await db.query(
+          "UPDATE deployments SET snapshot = snapshot || jsonb_build_object('web', $2::jsonb, 'enc', $3::text) WHERE id = $1",
+          [deployment.id, JSON.stringify(web), encrypt(JSON.stringify({ ...plan, web }))],
+        )
+        await db.query(
+          "UPDATE services SET config = jsonb_set(config, '{port}', to_jsonb($2::int)) WHERE id = $1 AND (config->>'port')::int = $3",
+          [service.id, web.port, plan.web.port],
+        )
+      }
     })
     log(`[nkserv] En ligne ✓ déploiement terminé en ${Math.round((Date.now() - started) / 1000)} s`)
     setTimeout(() => void retirePrevious(service, deployment).catch((e) => console.error('retrait :', e.message)), 6000) // le temps que le proxy bascule
@@ -154,6 +170,16 @@ export async function runDeployment(deployment: Row) {
       )
     deploymentLogBus.emit(deployment.id, '\u0000end')
   }
+}
+
+/** Le retrait a lieu quelques secondes après la bascule : un redémarrage de la plateforme entre les deux l'oublie. */
+export async function retireForgotten(service: Row) {
+  const deployment = await queryOne(
+    `SELECT d.*, p.limits, u.limit_overrides FROM deployments d JOIN users u ON u.id = d.user_id JOIN plans p ON p.id = u.plan_id
+     WHERE d.id = $1 AND d.finished_at < now() - interval '1 minute'`,
+    [service.current_deployment],
+  )
+  if (deployment) await retirePrevious(service, deployment)
 }
 
 /** Garde les dernières images pour le retour arrière et supprime les plus anciennes. */

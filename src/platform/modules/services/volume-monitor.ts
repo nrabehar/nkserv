@@ -8,7 +8,12 @@ type VolumeUsage = { id: string; usedMb: number }
 export async function checkVolumes() {
   for (const server of await queryMany('SELECT id FROM servers')) {
     if (!isServerOnline(server.id)) continue
-    for (const usage of await askAgent<VolumeUsage[]>(server.id, 'volumeUsage', {})) await checkVolume(usage)
+    // Un serveur en panne n'empêche pas de surveiller les autres.
+    try {
+      for (const usage of await askAgent<VolumeUsage[]>(server.id, 'volumeUsage', {})) await checkVolume(usage)
+    } catch (error) {
+      console.error('volumes', server.id, (error as Error).message)
+    }
   }
 }
 

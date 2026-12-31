@@ -4,6 +4,7 @@ import { queryMany, queryOne } from '../../core/database.ts'
 import { type ApiRequest } from '../../core/http.ts'
 import { findOwned, findShared } from '../../core/ownership.ts'
 import { badRequest, parseString, UUID_TEXT } from '../../core/validation.ts'
+import { parseRedirects } from './redirects.ts'
 import { audit } from '../audit/audit.service.ts'
 
 export async function trafficRoutes(app: FastifyInstance) {
@@ -24,6 +25,14 @@ export async function trafficRoutes(app: FastifyInstance) {
       await queryMany(`UPDATE services SET ${set} WHERE id = $1`, [service.id, ...entries.map(([, value]) => value)])
     }
     await audit(req, 'service.maintenance', service.id, { active: changes.maintenance })
+    return { ok: true }
+  })
+
+  app.put<ApiRequest>('/api/services/:id/redirects', async (req) => {
+    const service = await findShared('services', req.params.id, req.user.id, 'developer')
+    const redirects = parseRedirects(req.body?.redirects)
+    await queryMany('UPDATE services SET redirects = $2 WHERE id = $1', [service.id, JSON.stringify(redirects)])
+    await audit(req, 'service.redirections', service.id, { nombre: redirects.length })
     return { ok: true }
   })
 

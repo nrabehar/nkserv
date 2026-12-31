@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { config } from '../../core/config.ts'
+import { servedInHttps } from './app-url.ts'
 import { type Row } from '../../core/database.ts'
+import { type Redirect, redirectMiddleware } from './redirects.ts'
 import { replicaName } from '../deployments/replicate.ts'
 
 export const SITE_USER = 'acces'
@@ -13,14 +15,16 @@ function publishPlatform(http: any, url: string) {
   // Les proxys des autres serveurs lisent ici leur configuration (jeton exigé) et y renvoient veille et maintenance.
   const forProxies = ['traefik', 'wake', 'maintenance'].map((path) => `PathPrefix(\`/internal/${path}\`)`).join(' || ')
   const rule = `Host(\`${new URL(config.publicUrl).hostname}\`) && (!PathPrefix(\`/internal\`) || ${forProxies})`
+  // Sans domaine, l'interface répond à l'adresse IP : aucun certificat n'est possible.
+  const secure = config.acme && config.publicUrl.startsWith('https:')
   http.services.platform = { loadBalancer: { servers: [{ url }] } }
   http.routers.platform = {
     rule,
     service: 'platform',
-    entryPoints: [config.acme ? 'websecure' : 'web'],
-    ...(config.acme ? { tls: { certResolver: 'le' } } : {}),
+    entryPoints: [secure ? 'websecure' : 'web'],
+    ...(secure ? { tls: { certResolver: 'le' } } : {}),
   }
-  if (config.acme) http.routers['platform-http'] = { rule, service: 'platform', entryPoints: ['web'], middlewares: ['https'] }
+  if (secure) http.routers['platform-http'] = { rule, service: 'platform', entryPoints: ['web'], middlewares: ['https'] }
 }
 
 export function buildProxyConfig(rows: Row[], platformUrl?: string) {
@@ -34,7 +38,7 @@ export function buildProxyConfig(rows: Row[], platformUrl?: string) {
     const usual = unit === row.web?.unit && port === row.web?.port
     const target = `s-${usual || !(row.unit || row.port) ? row.service_id : row.id}`
     const path: string = row.path ?? '/'
-    const https: boolean = config.acme && row.https !== false
+    const https: boolean = servedInHttps(row.hostname, row.https !== false)
     const replicas = unit === (row.web?.unit ?? unit) ? (row.web?.replicas ?? 1) : 1
     http.services[target] = {
       loadBalancer: {
@@ -82,7 +86,10 @@ export function buildProxyConfig(rows: Row[], platformUrl?: string) {
       }
       router(target, middleware(`m-${row.id}`, { redirectRegex: redirect }))
     } else {
-      const rewrites = [...(guard ?? [])]
+      const redirects = ((row.redirects ?? []) as Redirect[]).flatMap((redirect, index) =>
+        middleware(`rd-${row.service_id}-${index}`, redirectMiddleware(redirect)),
+      )
+      const rewrites = [...redirects, ...(guard ?? [])]
       if (row.strip_path && path !== '/') rewrites.push(...middleware(`p-${row.id}`, { stripPrefix: { prefixes: [path] } }))
       if (row.internal_path && row.internal_path !== '/')
         rewrites.push(...middleware(`i-${row.id}`, { addPrefix: { prefix: row.internal_path } }))
