@@ -2,6 +2,7 @@
 // Pour une machine jetable : voir .github/workflows/reprise-dokploy.yml.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { generateKeyPairSync } from 'node:crypto'
 import http from 'node:http'
 import { setTimeout as sleep } from 'node:timers/promises'
 
@@ -184,10 +185,18 @@ await post('application.saveBuildType', {
   isStaticSpa: false,
 })
 await domain(git.applicationId, 'git.example.com', 3000)
+// Deux applications GitHub sur le même compte : chacune doit garder ses clés.
+const secret = []
+for (const name of ['secret-un', 'secret-deux']) {
+  const app = await application(name, name, awa)
+  await image(app.applicationId, 'traefik/whoami:latest')
+  await domain(app.applicationId, `${name}.example.com`, 80)
+  secret.push(app)
+}
 
 say('Déployer dans Dokploy')
 for (const [type, base] of Object.entries(bases)) await post(`${type}.deploy`, { [`${type}Id`]: base[`${type}Id`] })
-for (const { applicationId } of [site, nginx, git]) await post('application.deploy', { applicationId })
+for (const { applicationId } of [site, nginx, git, ...secret]) await post('application.deploy', { applicationId })
 await post('compose.deploy', { composeId: stack.composeId })
 
 // Un second compte : l'invitation passerait par un courriel, on écrit ce que Dokploy écrirait.
@@ -199,6 +208,18 @@ pg(
 insert into account(id,account_id,provider_id,user_id,password,created_at,updated_at) select 'cawa','awa','credential','awa',password,now(),now() from account where password is not null limit 1;
 insert into member(id,organization_id,user_id,role,created_at,"accesedProjects") values('m1','${organizationId}','awa','member',now(),array['${client2.project.projectId}']);`,
 )
+await until('images des dépôts privés', () => secret.every(({ host }) => swarm(host)), 300)
+for (const [index, { applicationId }] of secret.entries()) {
+  const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' })
+  pg(
+    swarm('dokploy-postgres'),
+    'dokploy',
+    'dokploy',
+    `insert into git_provider("gitProviderId",name,"providerType","createdAt","organizationId","userId") select 'gp${index}','app','github',now()::text,'${organizationId}',id from "user" where email='${owner.email}';
+insert into github("githubId","gitProviderId","githubAppName","githubAppId","githubClientId","githubClientSecret","githubInstallationId","githubPrivateKey","githubWebhookSecret") values('gh${index}','gp${index}','https://github.com/apps/essai-${index}',${index + 1},'Iv1.essai${index}','s','${index + 1}','${pem}','secret${index}');
+update application set "sourceType"='github',"githubId"='gh${index}',owner='exemple',repository='prive-${index}',branch='main',"buildType"='dockerfile' where "applicationId"='${applicationId}';`,
+  )
+}
 const ROWS = 'with recursive n as (select 1 i union all select i+1 from n where i<900)'
 await until('PostgreSQL', () => {
   pg(swarm(bases.postgres.appName), 'boutique', 'boutique', 'create table if not exists c(id serial primary key, t text);')
@@ -272,12 +293,21 @@ assert.match(await visit('vitrine.example.com'), /Name: commun/, 'Dokploy sert t
 const rebuilt = prepared.items.find((item) => item.name === 'depuis-git')
 assert.ok(!rebuilt.notes.some((note) => note.includes('image construite par Dokploy')), 'nkserv construit lui-même le dépôt')
 
+const linked = pg(
+  'nkserv-postgres',
+  'nkserv',
+  'nkserv',
+  'select s.name, c.app_name, c.installation_id from services s join git_connections c on c.id = s.git_connection_id order by 2',
+)
+assert.equal(linked, 'secret-un|essai-0|1\nsecret-deux|essai-1|2', 'chaque dépôt garde sa propre application GitHub')
+
 const own = (name) => docker(['ps', '-q', '--filter', `name=^/?nk-.*-${name}$`])
 const lines = (text) => text.split('\n').join(' ')
 async function check(cache, rows) {
   // Sans connexion gardée ouverte : elle cacherait une panne des noms réseau.
   docker(['restart', '-t', '3', 'nkserv-traefik'])
   await until('sites dans nkserv', async () => (await visit('vitrine.example.com')).includes('Name: commun'), 60)
+  for (const name of ['secret-un', 'secret-deux']) assert.match(await visit(`${name}.example.com`), /^200/, name)
   assert.match(await visit('nginx.example.com'), /^401/)
   assert.match(await visit('nginx.example.com', 'moi:court'), /config montee/)
   await until('dépôt', async () => (await visit('git.example.com')).startsWith('200'), 60)

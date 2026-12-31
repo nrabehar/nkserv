@@ -51,7 +51,10 @@ export function ConnectedRepository({ service, repository, folder }: Props) {
             id={`${id}-account`}
             value={account.id}
             onChange={setAccount}
-            options={accounts.map((entry) => ({ value: entry.id, label: entry.login }))}
+            options={accounts.map((entry) => ({
+              value: entry.id,
+              label: entry.appName ? `${entry.login} · ${entry.appName}` : entry.login,
+            }))}
           />
         </div>
       )}

@@ -2,7 +2,14 @@ import { useState } from 'react'
 import type { ServiceDetail } from '@/api/types'
 import { useResource } from '@/hooks/useResource'
 
-export type Connection = { id: string; provider: 'github' | 'gitlab'; baseUrl: string; login: string; app: boolean }
+export type Connection = {
+  id: string
+  provider: 'github' | 'gitlab'
+  baseUrl: string
+  login: string
+  appName: string
+  app: boolean
+}
 export type Origin = 'github' | 'gitlab' | 'url'
 
 export const bare = (url: string) => url.replace(/\.git$/, '')
