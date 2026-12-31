@@ -430,11 +430,14 @@ const containersOf = async (host: string, all: boolean) =>
 
 const scale = (name: string, count: number) => run('service', 'scale', '--detach', `${name}=${count}`)
 
-/** Attend que les conteneurs aient vraiment fini d'écrire : une copie prise avant serait fausse. */
-async function waitStopped(names: string[]) {
+/**
+ * Attend que les conteneurs aient vraiment fini d'écrire : une copie prise avant serait fausse.
+ * `gone` : qu'ils aient aussi disparu, sans quoi leurs volumes restent retenus.
+ */
+async function waitStopped(names: string[], gone = false) {
   for (let attempt = 0; attempt < 90; attempt++) {
     const counts = await Promise.all(
-      names.map((name) => run('ps', '-q', '--filter', `label=com.docker.swarm.service.name=${name}`)),
+      names.map((name) => run('ps', gone ? '-aq' : '-q', '--filter', `label=com.docker.swarm.service.name=${name}`)),
     )
     if (counts.every((out) => !out)) return
     await new Promise((resolve) => setTimeout(resolve, 1000))
@@ -576,7 +579,12 @@ export async function dokployRemove(params: Removal) {
   }
   const services = await servicesOf([...params.hosts, ...CORE, PROXY])
   for (const { name } of services) await attempt(name, run('service', 'rm', name))
-  await quiet(waitStopped(services.map(({ name }) => name)))
+  await quiet(
+    waitStopped(
+      services.map(({ name }) => name),
+      true,
+    ),
+  )
   for (const host of params.hosts) for (const id of await containersOf(host, true)) await attempt(host, run('rm', '-f', id))
   for (const name of [...CORE, PROXY]) await attempt(name, run('rm', '-f', name))
   for (const unit of ['dokploy-traefik.timer', 'dokploy-traefik.service']) {
