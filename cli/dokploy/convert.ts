@@ -1,6 +1,7 @@
 // Traduit ce que Dokploy décrit en ce que nkserv accepte. Rien n'est appelé ici : tout est vérifiable sans serveur.
 import { parseEnv } from 'node:util'
 import { parse, stringify } from 'yaml'
+import { convertRedirects } from './redirects.ts'
 
 type Any = Record<string, any>
 /** D'où viennent les fichiers d'un volume, sur le serveur Dokploy. */
@@ -19,6 +20,7 @@ export type Plan = {
   files: ConfigFile[]
   /** Accès par mot de passe. */
   protection?: { user: string; password: string }
+  redirects?: { from: string; to: string; permanent: boolean }[]
   database?: { engine: string; name: string; user: string; passwords: string[] }
   tasks?: { name: string; schedule: string; command: string; enabled: boolean }[]
   notes: string[]
@@ -237,7 +239,13 @@ export function convertApplication(app: Any): Plan {
     if (app.publishDirectory && known === 'static') notes.push(`dossier publié : ${app.publishDirectory}`)
   }
   if (app.replicas > 1) notes.push(`${app.replicas} instances dans Dokploy, une seule ici`)
-  if (app.redirects?.length) notes.push('redirections non reprises')
+  if (app.redirects?.length) {
+    const hosts = (app.domains ?? []).filter((domain: Any) => domain.enabled !== false).map((domain: Any) => domain.host)
+    const { redirects, left } = convertRedirects(app.redirects, hosts)
+    if (redirects.length) plan.redirects = redirects
+    for (const regex of left)
+      notes.push(`redirection « ${regex} » non reprise : la refaire dans Domaines (chemins, ou adresse principale)`)
+  }
   const [access, ...others] = (app.security ?? []) as Any[]
   if (access) {
     plan.protection = { user: access.username, password: access.password }

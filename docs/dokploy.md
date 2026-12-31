@@ -54,5 +54,5 @@ par client avec ses quotas, puis lancer la commande avec son jeton et `--projet`
 | libsql                                          | Non, signalé dans l'aperçu                                                        |
 | Fichiers montés, mot de passe d'accès           | Oui                                                                               |
 | Tâches planifiées d'une application             | Oui, à vérifier : nkserv compte en temps universel                                |
-| Redirections                                    | Non, signalées dans l'aperçu                                                      |
+| Redirections                                    | Celles d'un chemin vers une adresse ; les autres sont signalées dans l'aperçu     |
 | Sauvegardes programmées, notifications, membres | Non, à recréer dans nkserv                                                        |

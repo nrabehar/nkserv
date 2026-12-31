@@ -292,6 +292,8 @@ async function addExtras(nkserv: Writer, plan: Plan, id: string, targets: Target
     await attempt('accès par mot de passe', () =>
       nkserv.send('PUT', `/services/${id}/protection`, { enabled: true, ...plan.protection }),
     )
+  if (plan.redirects)
+    await attempt('redirections', () => nkserv.send('PUT', `/services/${id}/redirects`, { redirects: plan.redirects }))
   for (const { enabled, ...task } of plan.tasks ?? [])
     if (enabled) await attempt(`tâche « ${task.name} »`, () => nkserv.send('POST', `/services/${id}/tasks`, task))
     else plan.notes.push(`tâche « ${task.name} » désactivée dans Dokploy, non reprise`)
