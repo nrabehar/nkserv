@@ -237,6 +237,8 @@ async function raiseLimits(userId: string, projects: ProjectPlan[]) {
   const sum = (value: (service: ServicePlan) => number) => services.reduce((total, service) => total + value(service), 0)
   const memory = (service: ServicePlan) =>
     service.body.memoryMb ??
+    // Un fichier suivi dans un dépôt n'est pas encore lu : de quoi loger une application, sa base et son cache.
+    (service.project ? 4096 : undefined) ??
     [...String(service.body.compose ?? '').matchAll(/mem_limit: "?(\d+)m/g)].reduce(
       (total, match) => total + Number(match[1]),
       512,
@@ -420,10 +422,59 @@ async function prepareProject(app: FastifyInstance, source: Source, project: Pro
         item.notes = [...new Set(plan.notes)]
         await save()
       }
+      await retryTogether(nkserv, environment.services, started, (plan) =>
+        prepareService(nkserv, source, {
+          plan,
+          item: state.items[plan.id]!,
+          projectId: id,
+          environmentId,
+          userId,
+          targets,
+          done: false,
+        }),
+      )
       // Rien ne tourne en double avec Dokploy : ni tâche, ni envoi, ni mémoire occupée pour rien.
       for (const serviceId of started) await nkserv.send('POST', `/services/${serviceId}/stop`, {}).catch(() => {})
     }
   })
+}
+
+/**
+ * Essayé seul, un service peut échouer parce qu'il en appelle un autre du même projet, arrêté après son propre essai.
+ * Ceux qui marchent sont remis en route le temps de réessayer les autres. `started` : à arrêter ensuite.
+ */
+async function retryTogether(
+  nkserv: Writer,
+  plans: ServicePlan[],
+  started: string[],
+  attempt: (plan: ServicePlan) => Promise<void>,
+) {
+  const failed = () => plans.filter((plan) => state.items[plan.id]!.status === 'échec' && state.items[plan.id]!.serviceId)
+  const start = async (plan: ServicePlan) => {
+    const { serviceId } = state.items[plan.id]!
+    if (!serviceId || started.includes(serviceId) || !plan.running || isBase(plan)) return
+    started.push(serviceId)
+    await startAndWait(nkserv, serviceId, plan.name).catch((error) => say(`${plan.name} : ${error.message}`))
+  }
+  if (!failed().length || !plans.some((plan) => state.items[plan.id]!.status === 'repris')) return
+  for (let before = Infinity; failed().length && failed().length < before;) {
+    before = failed().length
+    for (const plan of plans) if (state.items[plan.id]!.status === 'repris') await start(plan)
+    for (const plan of failed()) {
+      const item = state.items[plan.id]!
+      say(`${plan.name} : nouvel essai avec les autres services du projet`)
+      try {
+        await attempt(plan)
+        Object.assign(item, { status: 'repris', error: undefined })
+        await start(plan)
+      } catch (error) {
+        item.error = (error as Error).message
+        say(`${plan.name} : ${item.error}`)
+      }
+      item.notes = [...new Set(plan.notes)]
+      await save()
+    }
+  }
 }
 
 const isBase = (plan: ServicePlan) => !!plan.database || !!plan.cold
@@ -761,6 +812,15 @@ export function switchOver(app: FastifyInstance, options: { force?: boolean }) {
       await asOwner(app, item, (nkserv) => startAndWait(nkserv, item.serviceId!, plan.name)).catch((error) => {
         item.error = `ne démarre pas : ${error.message}`
       })
+    }
+    // Démarré avant celui dont il dépend, un service a pu tomber : tout tourne maintenant.
+    for (const { plan, item } of plans.filter((entry) => entry.item.error && entry.plan.running)) {
+      say(`Nouvel essai de ${plan.name}`)
+      await stopHere(app, [item])
+      await asOwner(app, item, (nkserv) => startAndWait(nkserv, item.serviceId!, plan.name)).then(
+        () => (item.error = undefined),
+        () => {},
+      )
     }
     await moveWebhooks()
     const down = plans.filter(({ item }) => item.error)

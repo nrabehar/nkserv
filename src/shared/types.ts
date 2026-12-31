@@ -16,7 +16,25 @@ export type Limits = {
   buildLogKb: number
 }
 
-export type Unit = {
+export type Healthcheck = { test: string[]; intervalSec: number; timeoutSec: number; retries: number; startSec: number }
+
+/** Options d'un fichier Compose qui resserrent un conteneur ou règlent son démarrage. */
+export type UnitOptions = {
+  /** Tâche unique, par exemple une migration : elle s'arrête une fois finie. */
+  once?: boolean
+  /** Conteneurs à attendre avant de démarrer celui-ci. */
+  waitFor?: { unit: string; until: 'healthy' | 'done' }[]
+  healthcheck?: Healthcheck
+  capDrop?: string[]
+  /** Ne rend que des droits ordinaires, après un « cap_drop: ALL ». */
+  capAdd?: string[]
+  readOnly?: boolean
+  tmpfs?: { path: string; options: string[] }[]
+  shmMb?: number
+  pids?: number
+}
+
+export type Unit = UnitOptions & {
   name: string
   /** Nom joignable par les autres services, quand plusieurs instances le partagent. */
   alias?: string

@@ -8,10 +8,12 @@ const isObject = (value: unknown): value is Object_ => !!value && typeof value =
 /** Assurées par la plateforme (réseau, journaux, domaines), ou sans effet sur ce que fait le conteneur. */
 const IGNORED = [
   'container_name',
-  'healthcheck',
   'hostname',
+  'init',
   'labels',
   'logging',
+  'mem_reservation',
+  'memswap_limit',
   'networks',
   'platform',
   'pull_policy',
@@ -105,6 +107,12 @@ export function normalizeCompose(root: Object_, variables: Record<string, string
   for (const service of Object.values(out.services)) {
     if (!isObject(service)) continue
     drop(service, IGNORED)
+    if (service.privileged === false) delete service.privileged
+    // Déjà imposé à tous les conteneurs. Toute autre option de sécurité relâcherait la protection : refusée plus loin.
+    if (Array.isArray(service.security_opt)) {
+      service.security_opt = service.security_opt.filter((entry) => !/^no-new-privileges([:=]true)?$/.test(String(entry)))
+      if (!(service.security_opt as unknown[]).length) delete service.security_opt
+    }
     if (isObject(service.deploy)) {
       drop(service.deploy, IGNORED_DEPLOY)
       if (isObject(service.deploy.resources)) drop(service.deploy.resources, ['reservations'])

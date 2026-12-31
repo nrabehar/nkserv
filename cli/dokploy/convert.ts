@@ -322,7 +322,7 @@ const deep = (value: unknown, change: (text: string) => string): unknown =>
         : value
 
 /** Sans effet sur ce que fait l'application, ou assuré par nkserv. */
-const DROPPED = ['networks', 'container_name', 'labels', 'logging', 'healthcheck', 'hostname', 'stdin_open', 'tty', 'pull_policy']
+const DROPPED = ['networks', 'container_name', 'labels', 'logging', 'hostname', 'stdin_open', 'tty', 'pull_policy']
 
 /** Les fichiers saisis dans Dokploy que désigne `from`, un fichier ou un dossier de « files ». */
 function configFiles(compose: Any, from: string, path: string, unit: string): ConfigFile[] {
@@ -436,9 +436,14 @@ export function convertCompose(compose: Any): Plan {
     services[name] = service
   }
   if (removed.size) notes.push(`options retirées du fichier : ${[...removed].join(', ')}`)
+  const shared = Object.fromEntries(['configs', 'secrets'].flatMap((key) => (file[key] ? [[key, file[key]]] : [])))
   plan.body = {
     compose: stringify(
-      { services, ...(named.size ? { volumes: declared } : {}) },
+      {
+        // Les variables sont déjà remplacées : un « $ » qui reste est à garder tel quel.
+        ...(deep({ services, ...shared }, (text) => text.replaceAll('$', '$$$$')) as Any),
+        ...(named.size ? { volumes: declared } : {}),
+      },
       { aliasDuplicateObjects: false, lineWidth: 0 },
     ),
     volumeSizeMb: 1024,

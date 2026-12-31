@@ -185,6 +185,62 @@ await post('application.saveBuildType', {
   isStaticSpa: false,
 })
 await domain(git.applicationId, 'git.example.com', 3000)
+// Des fichiers Compose durcis, comme en production. Le collecteur, créé en premier, ne démarre pas sans la base de l'autre.
+const pile = async (name, appName, composeFile) => {
+  const { composeId } = await post('compose.create', {
+    name,
+    appName,
+    composeType: 'docker-compose',
+    environmentId: awa,
+    composeFile: '',
+  })
+  await post('compose.update', { composeId, sourceType: 'raw', composeFile, env: 'MDP=mot-durci' })
+  return composeId
+}
+const DURCI = `x-durci: &durci
+  image: postgres:16-alpine
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  networks: [dokploy-network]
+networks:
+  dokploy-network: { external: true }
+`
+const collecteur = await pile(
+  'Collecteur',
+  'collecteur',
+  `${DURCI}services:
+  collecteur:
+    <<: *durci
+    read_only: true
+    tmpfs: [/tmp]
+    environment: { PGPASSWORD: "\${MDP:?requis}" }
+    command: ["sh", "-c", "psql -h coffre-base -U postgres -tc 'select n from pret' > /tmp/lu || exit 1; sleep 100000"]
+`,
+)
+const coffre = await pile(
+  'Coffre',
+  'coffre',
+  `${DURCI}services:
+  coffre-base:
+    <<: *durci
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    shm_size: 128m
+    environment: { POSTGRES_PASSWORD: "\${MDP:?requis}" }
+    configs: [{ source: role, target: /docker-entrypoint-initdb.d/10-role.sql }]
+    volumes: ["coffre:/var/lib/postgresql/data"]
+    healthcheck: { test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$\${POSTGRES_USER:-postgres}"'], interval: 2s, retries: 30 }
+  coffre-migrate:
+    <<: *durci
+    restart: 'no'
+    environment: { PGPASSWORD: "\${MDP:?requis}" }
+    command: ["psql", "-h", "coffre-base", "-U", "postgres", "-c", "create table if not exists pret(n int); insert into pret values(7)"]
+    depends_on: { coffre-base: { condition: service_healthy } }
+configs:
+  role: { content: "create role lecteur;" }
+volumes:
+  coffre:
+`,
+)
 // Deux applications GitHub sur le même compte : chacune doit garder ses clés.
 const secret = []
 for (const name of ['secret-un', 'secret-deux']) {
@@ -198,6 +254,7 @@ say('Déployer dans Dokploy')
 for (const [type, base] of Object.entries(bases)) await post(`${type}.deploy`, { [`${type}Id`]: base[`${type}Id`] })
 for (const { applicationId } of [site, nginx, git, ...secret]) await post('application.deploy', { applicationId })
 await post('compose.deploy', { composeId: stack.composeId })
+await post('compose.deploy', { composeId: coffre })
 
 // Un second compte : l'invitation passerait par un courriel, on écrit ce que Dokploy écrirait.
 pg(
@@ -220,6 +277,10 @@ insert into github("githubId","gitProviderId","githubAppName","githubAppId","git
 update application set "sourceType"='github',"githubId"='gh${index}',owner='exemple',repository='prive-${index}',branch='main',"buildType"='dockerfile' where "applicationId"='${applicationId}';`,
   )
 }
+const inside = (name) => docker(['ps', '-q', '--filter', `label=com.docker.compose.service=${name}`])
+await until('base durcie', () => shell(inside('coffre-base'), 'psql -U postgres -tAc "select count(*) from pret"') === '1', 300)
+await post('compose.deploy', { composeId: collecteur })
+await until('collecteur', () => shell(inside('collecteur'), 'cat /tmp/lu').trim() === '7', 300)
 const ROWS = 'with recursive n as (select 1 i union all select i+1 from n where i<900)'
 await until('PostgreSQL', () => {
   pg(swarm(bases.postgres.appName), 'boutique', 'boutique', 'create table if not exists c(id serial primary key, t text);')
@@ -332,6 +393,12 @@ async function check(cache, rows) {
   assert.equal(mongo(own('documents'), 'db.getSiblingDB("autre").x.findOne().n'), '7')
   assert.equal(shell(own('cache'), 'redis-cli --no-auth-warning -a "$REDIS_PASSWORD" get cle'), cache)
   assert.equal(shell(own('web'), 'cat /data/origine'), 'dokploy')
+  await until('collecteur dans nkserv', () => shell(own('collecteur'), 'cat /tmp/lu').trim().startsWith('7'), 90)
+  assert.match(
+    docker(['inspect', '-f', '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}}', own('collecteur')]),
+    /^true \[(CAP_)?ALL\]/,
+  )
+  assert.equal(shell(own('coffre-base'), `psql -U postgres -tAc "select count(*) from pg_roles where rolname='lecteur'"`), '1')
 }
 
 say('Basculer, avec des données de dernière minute')

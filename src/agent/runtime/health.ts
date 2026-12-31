@@ -36,6 +36,33 @@ async function otherPort(spec: DeploySpec, open: number[]) {
   return answering.length === 1 ? answering[0] : undefined
 }
 
+const LONGEST_MS = { healthy: 5 * 60_000, done: 15 * 60_000 }
+
+/** « depends_on » : attend qu'un conteneur soit prêt, ou qu'une tâche unique ait réussi. */
+export async function waitDependency(
+  id: string,
+  { unit, until }: { unit: string; until: 'healthy' | 'done' },
+  log: (line: string) => void,
+  signal: AbortSignal,
+) {
+  log(until === 'done' ? `[nkserv] Attente de la fin de « ${unit} »` : `[nkserv] Attente de « ${unit} »`)
+  const end = Date.now() + LONGEST_MS[until]
+  for (;;) {
+    signal.throwIfAborted()
+    const { State, RestartCount } = await dockerApi('GET', `/containers/${id}/json`)
+    if (until === 'done') {
+      if (State.Status === 'exited' && State.ExitCode === 0) return
+      if (State.Status === 'exited') throw new Error(`« ${unit} » a échoué (code ${State.ExitCode})`)
+    } else {
+      if (State.Health?.Status === 'healthy') return
+      if (State.Health?.Status === 'unhealthy') throw new Error(`« ${unit} » ne passe pas son contrôle de santé`)
+      if (!State.Running || RestartCount > 0) throw new Error(`« ${unit} » s’est arrêté au démarrage (code ${State.ExitCode})`)
+    }
+    if (Date.now() > end) throw new Error(`« ${unit} » n’est pas prêt après ${LONGEST_MS[until] / 60_000} minutes`)
+    await sleep(1000, undefined, { signal }).catch(() => {})
+  }
+}
+
 /** Rend le port qui répond : il peut différer de celui prévu, que la personne n'a pas toujours choisi. */
 export async function waitHealthy(
   spec: DeploySpec,
@@ -51,13 +78,22 @@ export async function waitHealthy(
   if (spec.web) log(`[nkserv] Contrôle de santé sur le port ${spec.web.port} ${spec.web.path}`)
   for (;;) {
     signal.throwIfAborted()
-    for (const id of ids) {
+    let busy = false
+    for (const [index, id] of ids.entries()) {
       const { State, RestartCount } = await dockerApi('GET', `/containers/${id}/json`)
       if (State.OOMKilled) throw new Error('L’application a dépassé sa mémoire au démarrage')
+      if (spec.units[index]?.once) {
+        // Finie, ou encore au travail : seul un échec définitif arrête le déploiement.
+        if (State.Status === 'exited' && State.ExitCode !== 0)
+          throw new Error(`« ${spec.units[index].name} » a échoué (code ${State.ExitCode})`)
+        busy ||= State.Status !== 'exited'
+        continue
+      }
       if (!State.Running || RestartCount > 0) throw new Error(`L’application s’est arrêtée au démarrage (code ${State.ExitCode})`)
     }
     if (!spec.web) {
-      if (Date.now() - startedAt > 4000) return undefined
+      const elapsed = Date.now() - startedAt
+      if (elapsed > 4000 && (!busy || elapsed > max)) return undefined
     } else {
       if (await allAnswer(spec)) {
         log(`[nkserv] Application prête ✓ après ${Math.round((Date.now() - startedAt) / 1000)} s`)

@@ -25,6 +25,10 @@ const refused: Record<string, string> = {
   'réseau hôte': svc('network_mode: host'),
   pid: svc('pid: host'),
   capacités: svc('cap_add: [SYS_ADMIN]'),
+  'capacité retirée par la plateforme': svc('cap_drop: [ALL]\n    cap_add: [CHOWN, NET_RAW]'),
+  'sécurité mêlée': svc('security_opt: ["no-new-privileges:true", "apparmor=unconfined"]'),
+  'privilèges relâchés': svc('security_opt: ["no-new-privileges:false"]'),
+  'tmpfs sur /proc': svc('tmpfs: [/proc]'),
   périphériques: svc('devices: ["/dev/sda"]'),
   sécurité: svc('security_opt: ["seccomp=unconfined"]'),
   cgroup: svc('cgroup_parent: /'),
@@ -105,8 +109,7 @@ networks:
     { name: 'pg-data', path: '/data' },
     { name: 'pg-data', path: '/copie' },
   ])
-  for (const name of ['container_name', 'networks', 'healthcheck', 'env_file', 'volumes anonymes'])
-    assert.ok(ignored.includes(name), name)
+  for (const name of ['container_name', 'networks', 'env_file', 'volumes anonymes']) assert.ok(ignored.includes(name), name)
 })
 
 test('une variable ne peut pas ajouter une option interdite', () => {
@@ -155,4 +158,61 @@ test('les visiteurs vont au port publié, pas à la base qui expose le sien', ()
   assert.equal(units[0]!.name, 'db')
   assert.equal(frontUnit(units)?.name, 'web')
   assert.equal(frontUnit(p('services:\n  a: { image: x, expose: [3000] }\n'))?.name, 'a')
+})
+
+test('un fichier durci garde ses restrictions, ses attentes et ses tâches uniques', () => {
+  const text = `
+x-durci: &durci
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+services:
+  api:
+    <<: *durci
+    build: { context: ../api, target: production }
+    read_only: true
+    tmpfs: [/tmp, "/etc/nginx/conf.d:uid=101,gid=101"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      base: { condition: service_healthy }
+    deploy: { resources: { limits: { memory: 384M, pids: 200 } } }
+  migrate:
+    <<: *durci
+    image: outil
+    restart: 'no'
+    depends_on: { base: { condition: service_healthy } }
+  base:
+    <<: *durci
+    image: postgres:18-alpine
+    cap_add: [CHOWN, CAP_SETUID]
+    shm_size: 256m
+    configs: [{ source: role, target: /docker-entrypoint-initdb.d/10-role.sql }]
+    healthcheck: { test: [CMD-SHELL, 'pg_isready -U "$$POSTGRES_USER"'], interval: 1m30s, timeout: 5s, retries: 5 }
+configs:
+  role: { content: "SELECT 1;" }
+`
+  const units = parseCompose(text, { cpu: 0.25, memoryMb: 128, repository: true })
+  assert.deepEqual(
+    units.map((unit) => unit.name),
+    ['base', 'migrate', 'api'],
+  )
+  const [base, migrate, api] = units
+  assert.deepEqual([base!.capDrop, base!.capAdd, base!.shmMb, base!.once], [['ALL'], ['CHOWN', 'SETUID'], 256, undefined])
+  assert.deepEqual(base!.files, [{ path: '/docker-entrypoint-initdb.d/10-role.sql', content: 'SELECT 1;' }])
+  assert.deepEqual(base!.healthcheck, {
+    test: ['CMD-SHELL', 'pg_isready -U "$POSTGRES_USER"'],
+    intervalSec: 90,
+    timeoutSec: 5,
+    retries: 5,
+    startSec: 0,
+  })
+  assert.deepEqual([migrate!.once, migrate!.memoryMb, migrate!.waitFor], [true, 512, [{ unit: 'base', until: 'healthy' }]])
+  assert.deepEqual([api!.readOnly, api!.pids, api!.build!.context], [true, 200, '../api'])
+  assert.deepEqual(api!.tmpfs, [
+    { path: '/tmp', options: [] },
+    { path: '/etc/nginx/conf.d', options: ['uid=101', 'gid=101'] },
+  ])
+  assert.deepEqual(api!.waitFor, [
+    { unit: 'migrate', until: 'done' },
+    { unit: 'base', until: 'healthy' },
+  ])
 })

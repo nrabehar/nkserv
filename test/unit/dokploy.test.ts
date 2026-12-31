@@ -176,7 +176,9 @@ services:
     command: sh -c "nginx -g 'daemon off;'"
     ports: ["8080:80"]
     volumes: ["../files/site:/usr/share/nginx/html:ro", "cache:/cache"]
-    healthcheck: { test: [CMD, "true"] }
+    healthcheck: { test: [CMD-SHELL, 'test "$$HOME"'] }
+    security_opt: ["no-new-privileges:true"]
+    configs: [{ source: page, target: /page }]
   base:
     image: postgres:18
     env_file: .env
@@ -186,6 +188,8 @@ volumes:
   donnees: { name: vieux-volume }
 networks:
   dokploy-network: { external: true }
+configs:
+  page: { content: "prix 5$$" }
 `,
   })
   assert.equal(plan.blocked, undefined)
@@ -195,6 +199,8 @@ networks:
   assert.equal(web!.image, 'nginx:1.29')
   assert.deepEqual(web!.env, { MDP: 'secret', PORT: '80' })
   assert.deepEqual(web!.command, ['sh', '-c', "nginx -g 'daemon off;'"])
+  assert.deepEqual(web!.healthcheck!.test, ['CMD-SHELL', 'test "$HOME"'])
+  assert.deepEqual(web!.files, [{ path: '/page', content: 'prix 5$' }])
   assert.deepEqual(base!.env, { MDP: 'secret', TAG: '1.29' })
   assert.deepEqual(
     plan.data.map(({ source }) => source.from),

@@ -38,6 +38,8 @@ export async function collectMetrics(): Promise<{ samples: Sample[]; containers:
     list.map(async (container) => {
       const info = await dockerApi('GET', `/containers/${container.Id}/json`).catch(() => null)
       if (!info) return
+      // Une tâche unique réussie a fini son travail : ce n'est pas un conteneur en panne.
+      if (container.Labels['nkserv.once'] && info.State.Status === 'exited' && info.State.ExitCode === 0) return
       containers.push({
         id: container.Id,
         serviceId: container.Labels['nkserv.service'],
