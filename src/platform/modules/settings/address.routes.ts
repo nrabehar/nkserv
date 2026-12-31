@@ -4,7 +4,7 @@ import { HttpError } from '../../core/errors.ts'
 import { type ApiRequest } from '../../core/http.ts'
 import { audit } from '../audit/audit.service.ts'
 import { followAddress } from '../dokploy/dokploy.service.ts'
-import { saveAddress, savedAddress, setDirectAccess } from './address.service.ts'
+import { addressPending, saveAddress, savedAddress, setDirectAccess } from './address.service.ts'
 
 export async function addressRoutes(app: FastifyInstance) {
   app.addHook('preHandler', async (req) => {
@@ -16,6 +16,7 @@ export async function addressRoutes(app: FastifyInstance) {
     appsDomain: config.appsDomain,
     serverIp: config.serverIp ?? null,
     domain: savedAddress()?.domain ?? '',
+    pending: addressPending(),
     email: savedAddress()?.email ?? req.user.email,
     closeDirect: savedAddress()?.closeDirect ?? false,
     // L'accès direct ne se ferme que depuis le domaine : sinon on s'enfermerait dehors.
@@ -27,7 +28,7 @@ export async function addressRoutes(app: FastifyInstance) {
     // GitHub ne doit pas retarder ni faire échouer le changement d'adresse.
     void followAddress().catch((error) => console.error('webhooks :', error.message))
     await audit(req, 'admin.domaine', String(req.body?.domain ?? ''))
-    return { url: config.publicUrl }
+    return { url: config.publicUrl, pending: addressPending() }
   })
 
   app.put<ApiRequest>('/api/admin/address/direct', async (req) => {

@@ -14,6 +14,7 @@ type Address = {
   appsDomain: string
   serverIp: string | null
   domain: string
+  pending: boolean
   email: string
   closeDirect: boolean
   viaDomain: boolean
@@ -26,14 +27,26 @@ export function AddressTab() {
     <div className="space-y-4">
       <Panel
         title={data.url}
-        description={`Applications sous *.${data.appsDomain}`}
+        description={
+          data.pending
+            ? `${data.domain} prendra le relais après la bascule depuis Dokploy`
+            : `Applications sous *.${data.appsDomain}`
+        }
         action={
           <DialogButton variant="default" label={data.domain ? 'Changer de domaine' : 'Mettre mon domaine'} title="Votre domaine">
-            {() => <DomainForm address={data} />}
+            {(close) => (
+              <DomainForm
+                address={data}
+                onSaved={async () => {
+                  close()
+                  await reload()
+                }}
+              />
+            )}
           </DialogButton>
         }
       />
-      {data.domain && (
+      {data.domain && !data.pending && (
         <SettingList>
           <Row
             title="Accès par adresse IP"
@@ -61,7 +74,7 @@ export function AddressTab() {
 }
 
 /** Les deux enregistrements DNS se déduisent de ce qui est saisi : il n'y a qu'à les recopier. */
-function DomainForm({ address }: { address: Address }) {
+function DomainForm({ address, onSaved }: { address: Address; onSaved: () => Promise<void> }) {
   const [domain, setDomain] = useState(address.domain)
   const [apps, setApps] = useState(address.domain ? address.appsDomain : '')
   const proposed = apps || (domain.includes('.') ? `apps.${domain.split('.').slice(-2).join('.')}` : '')
@@ -69,7 +82,14 @@ function DomainForm({ address }: { address: Address }) {
   return (
     <Form
       onSubmit={async (values) => {
-        const { url } = await api.put<{ url: string }>('/admin/address', { ...values, appsDomain: proposed })
+        const { url, pending } = await api.put<{ url: string; pending: boolean }>('/admin/address', {
+          ...values,
+          appsDomain: proposed,
+        })
+        if (pending) {
+          notify('Domaine enregistré. Il servira après la bascule depuis Dokploy.')
+          return onSaved()
+        }
         notify('Domaine enregistré. Le certificat arrive dans une minute.')
         setTimeout(() => window.location.assign(`${url}/#/admin/domaine`), 8000)
       }}

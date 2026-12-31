@@ -6,33 +6,37 @@ import { queryMany, queryOne, transaction } from '../../core/database.ts'
 import { badRequest } from '../../core/validation.ts'
 import { callAgent, isServerOnline } from '../servers/agent-hub.ts'
 import { LOCAL_SERVER } from '../servers/apps-domain.ts'
-
-type Address = { domain: string; appsDomain: string; email: string; closeDirect: boolean }
+import { type Address, effectiveAddress, isServed, type Proxy } from './effective-address.ts'
 
 const KEY = 'adresse'
+const PROXY_KEY = 'proxy'
 let saved: Address | null = null
+let proxy: Proxy | null = null
+/** Réglages de l'installation, repris si l'on revient en arrière. */
+const INSTALLED = {
+  publicUrl: config.publicUrl,
+  appsDomain: config.appsDomain,
+  proxyPort: config.proxyPort,
+  acme: config.acme,
+  proxyPlatform: config.proxyPlatform,
+}
 
 export const savedAddress = () => saved
 
+/** Le domaine attend que le proxy tienne les ports 80 et 443, par exemple jusqu'à la bascule depuis Dokploy. */
+export const addressPending = () => !!saved && !isServed(config.proxyPort)
+
+const refresh = () => Object.assign(config, effectiveAddress(INSTALLED, saved, proxy))
+
 function apply(address: Address) {
   saved = address
-  config.publicUrl = `https://${address.domain}`
-  config.appsDomain = address.appsDomain
-  config.acme = true
-  config.proxyPlatform = true
+  refresh()
 }
-
-type Proxy = { port: number; email: string }
-const PROXY_KEY = 'proxy'
-let proxy: Proxy | null = null
 
 function applyProxy(next: Proxy | null) {
   proxy = next
-  config.proxyPort = next?.port ?? INSTALLED.port
-  config.acme = !!next?.email || !!saved || INSTALLED.acme
+  refresh()
 }
-/** Ceux de l'installation, repris si l'on revient en arrière. */
-const INSTALLED = { port: config.proxyPort, acme: config.acme }
 
 /** Change les ports du proxy sans réinstaller : utile quand un autre proxy rend 80 et 443. `null` : ceux de l'installation. */
 export async function setProxy(next: Proxy | null): Promise<void> {
