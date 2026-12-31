@@ -22,6 +22,8 @@ export type Plan = {
   database?: { engine: string; name: string; user: string; passwords: string[] }
   tasks?: { name: string; schedule: string; command: string; enabled: boolean }[]
   notes: string[]
+  /** Projet Docker Compose dont les volumes sont à chercher sur le serveur. */
+  project?: string
   /** Données laissées de côté : le service existait déjà. */
   kept?: boolean
   /** Raison pour laquelle le service ne peut pas être repris. */
@@ -311,7 +313,17 @@ export function convertCompose(compose: Any): Plan {
   const { notes } = plan
   plan.domains = domains(compose, notes)
   if (compose.sourceType !== 'raw') {
-    plan.blocked = 'fichier Compose lu dans un dépôt Git : créer le service à la main avec le contenu du fichier'
+    const { url, branch } = repository(compose)
+    if (!url) plan.blocked = 'aucun dépôt https utilisable'
+    plan.body = {
+      url,
+      branch: branch || 'main',
+      composePath: String(compose.composePath || 'docker-compose.yml').replace(/^(\.?\/)+/, ''),
+      env: resolveEnv(compose, notes),
+    }
+    // Ses volumes ne sont connus qu'une fois le dépôt lu.
+    plan.project = compose.appName
+    notes.push('si le dépôt est privé : connecter le compte Git, puis choisir le dépôt dans le service')
     return plan
   }
   let file: Any

@@ -15,7 +15,7 @@ import {
   type Target,
   unique,
 } from './convert.ts'
-import { archive, dockerReady, dumps, measure } from './copy.ts'
+import { archive, dockerReady, dumps, measure, projectVolumes } from './copy.ts'
 
 type Any = Record<string, any>
 export type Options = { apply: boolean; data: boolean; overwrite: boolean; project?: string }
@@ -143,6 +143,10 @@ export async function readDokploy(access: Access, only?: string): Promise<Projec
 
 /** La taille des volumes suit celle des données, avec de la marge. */
 async function sizeVolumes(plan: Plan) {
+  if (plan.project) {
+    plan.data = await projectVolumes(plan.project)
+    plan.body.volumeSizeMb = 1024
+  }
   for (const { volume, source } of plan.data) {
     const used = await measure(source).catch((error) => {
       plan.notes.push(`${source.from} : ${String(error.message).trim().split('\n').at(-1)}`)
@@ -335,6 +339,11 @@ async function migrateService(
   // Une seconde copie effacerait ce qui a été écrit depuis dans nkserv.
   if (present && !options.overwrite) return void (plan.kept = plan.data.length > 0 && plan.database?.engine !== 'redis')
   if (plan.kind === 'database') return copyDatabase(nkserv, plan, id)
+  if (plan.project && !present) {
+    if (plan.data.length)
+      plan.notes.push('déployer le service une fois, puis relancer avec --donnees --ecraser pour copier ses volumes')
+    return
+  }
   const { volumes } = await nkserv.send('GET', `/services/${id}`)
   for (const { volume, source } of plan.data)
     try {

@@ -42,16 +42,17 @@ par client avec ses quotas, puis lancer la commande avec son jeton et `--projet`
 
 ## Ce qui est repris
 
-| Dokploy                                         | nkserv                                                       |
-| ----------------------------------------------- | ------------------------------------------------------------ |
-| Projets, environnements et leurs variables      | Oui                                                          |
-| Applications Git et image Docker                | Oui ; un dépôt privé demande de reconnecter GitHub ou GitLab |
-| PostgreSQL, MySQL, MariaDB, MongoDB             | Oui, avec leurs données                                      |
-| Redis                                           | Recréé vide                                                  |
-| Compose écrit dans Dokploy                      | Oui, avec ses volumes                                        |
-| Domaines                                        | Oui ; le certificat est redemandé                            |
-| Compose tiré d'un dépôt Git, libsql             | Non, signalé dans l'aperçu                                   |
-| Fichiers montés, mot de passe d'accès           | Oui                                                          |
-| Tâches planifiées d'une application             | Oui, à vérifier : nkserv compte en temps universel           |
-| Redirections                                    | Non, signalées dans l'aperçu                                 |
-| Sauvegardes programmées, notifications, membres | Non, à recréer dans nkserv                                   |
+| Dokploy                                         | nkserv                                                                                |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Projets, environnements et leurs variables      | Oui                                                                                   |
+| Applications Git et image Docker                | Oui ; un dépôt privé demande de reconnecter GitHub ou GitLab                          |
+| PostgreSQL, MySQL, MariaDB, MongoDB             | Oui, avec leurs données                                                               |
+| Redis                                           | Recréé vide                                                                           |
+| Compose écrit dans Dokploy                      | Oui, avec ses volumes                                                                 |
+| Domaines                                        | Oui ; le certificat est redemandé                                                     |
+| Compose tiré d'un dépôt Git                     | Oui ; ses volumes se copient après un premier déploiement, avec `--donnees --ecraser` |
+| libsql                                          | Non, signalé dans l'aperçu                                                            |
+| Fichiers montés, mot de passe d'accès           | Oui                                                                                   |
+| Tâches planifiées d'une application             | Oui, à vérifier : nkserv compte en temps universel                                    |
+| Redirections                                    | Non, signalées dans l'aperçu                                                          |
+| Sauvegardes programmées, notifications, membres | Non, à recréer dans nkserv                                                            |

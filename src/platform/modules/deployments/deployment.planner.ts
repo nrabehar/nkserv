@@ -1,11 +1,13 @@
 import { type BuildSpec, type DeploySpec, type Unit } from '../../../shared/types.ts'
-import { decrypt } from '../../core/crypto.ts'
 import { type Row } from '../../core/database.ts'
+import { repositoryFile } from '../services/repository-path.ts'
 import { ENGINES } from '../databases/engines.ts'
-import { type ComposeUnit, parseCompose } from '../services/compose.parser.ts'
+import { type ComposeUnit, storedUnits } from '../services/compose.parser.ts'
 
 export type DeploymentPlan = {
   units: Omit<Unit, 'env'>[]
+  /** Options du fichier Compose mises de côté, dites dans le journal. */
+  ignored?: string[]
   composeEnv?: Record<string, Record<string, string>>
   builds?: Omit<BuildSpec, 'token' | 'env'>[]
   web?: DeploySpec['web']
@@ -20,7 +22,7 @@ export function planDeployment(service: Row, vols: Row[], tagId: string): Deploy
       .map((v) => ({ id: v.id, path: names ? names.find((n) => n.name === v.name)!.path : v.mount_path, sizeMb: v.size_mb }))
   const web = config.port ? { unit: service.name, port: config.port, path: config.healthPath ?? '/' } : undefined
   if (service.kind === 'compose') {
-    const units: ComposeUnit[] = parseCompose(decrypt(config.composeEnc), { cpu: 0.25, memoryMb: 128 })
+    const { units, ignored }: { units: ComposeUnit[]; ignored: string[] } = storedUnits(service)
     const front = units.find((u) => u.name === config.webUnit) ?? units.find((u) => u.port)
     const tag = (unit: ComposeUnit) => `nkserv/${service.id}:${tagId}-${unit.name}`
     const builds = units
@@ -28,9 +30,11 @@ export function planDeployment(service: Row, vols: Row[], tagId: string): Deploy
       .map((unit) => ({
         url: config.url,
         ref: config.branch,
-        root: unit.build!.context,
+        root: config.composePath ? repositoryFile(config.composePath, unit.build!.context) : unit.build!.context,
         mode: 'dockerfile' as const,
         dockerfile: unit.build!.dockerfile,
+        target: unit.build!.target,
+        args: unit.build!.args,
         tag: tag(unit),
       }))
     return {
@@ -40,11 +44,14 @@ export function planDeployment(service: Row, vols: Row[], tagId: string): Deploy
         image: unit.build ? tag(unit) : unit.image,
         command: unit.command,
         entrypoint: unit.entrypoint,
+        user: unit.user,
+        workingDir: unit.workingDir,
         cpu: unit.cpu,
         memoryMb: unit.memoryMb,
         dependsOn: unit.dependsOn,
         volumes: mounts(unit.volumes),
       })),
+      ignored,
       composeEnv: Object.fromEntries(units.map((u) => [u.name, u.env])),
       web: front?.port ? { unit: front.name, port: front.port, path: config.healthPath ?? '/' } : undefined,
     }

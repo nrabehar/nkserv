@@ -15,6 +15,8 @@ export const containerConfig = (unit: Unit, image: string, network: string, pare
   Image: image,
   Cmd: unit.command,
   Entrypoint: unit.entrypoint,
+  User: unit.user,
+  WorkingDir: unit.workingDir,
   Env: Object.entries(unit.env).map(([name, value]) => `${name}=${value}`),
   Labels: labels,
   Hostname: unit.name,

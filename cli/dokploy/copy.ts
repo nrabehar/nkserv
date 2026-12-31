@@ -2,7 +2,7 @@
 import { execFile, spawn } from 'node:child_process'
 import type { Readable } from 'node:stream'
 import { promisify } from 'node:util'
-import type { Plan, Source } from './convert.ts'
+import { type Plan, slug, type Source } from './convert.ts'
 
 const HELPER = 'busybox:stable'
 const run = async (...args: string[]) => (await promisify(execFile)('docker', args, { maxBuffer: 1 << 26 })).stdout.trim()
@@ -15,6 +15,17 @@ async function mount({ type, from }: Source): Promise<string[]> {
 }
 
 export const dockerReady = () => run('info', '--format', '{{.ServerVersion}}')
+
+/** Les volumes d'un projet Compose déjà lancé par Dokploy. */
+export async function projectVolumes(project: string): Promise<Plan['data']> {
+  const format = '{{.Name}}\t{{.Label "com.docker.compose.volume"}}'
+  const out = await run('volume', 'ls', '--filter', `label=com.docker.compose.project=${project}`, '--format', format)
+  return out
+    .split('\n')
+    .map((line) => line.split('\t'))
+    .filter(([from, name]) => from && name)
+    .map(([from, name]) => ({ volume: slug(name!), source: { type: 'volume', from: from! } }))
+}
 
 /** Place occupée, en Mo. */
 export async function measure(source: Source): Promise<number> {

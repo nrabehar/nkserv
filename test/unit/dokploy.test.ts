@@ -202,7 +202,22 @@ test('un fichier Compose dangereux ou absent n’est pas repris', () => {
   const socket = 'services:\n  a:\n    image: x\n    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]\n'
   assert.match(compose({ composeFile: socket }).blocked!, /Docker/)
   assert.match(compose({ composeFile: '' }).blocked!, /vide/)
-  assert.match(compose({ sourceType: 'github' }).blocked!, /dépôt Git/)
+  assert.match(compose({ sourceType: 'github' }).blocked!, /dépôt/)
+  const followed = compose({
+    sourceType: 'github',
+    owner: 'equipe',
+    repository: 'pile',
+    branch: 'main',
+    composePath: './deploy/compose.yml',
+    env: 'TAG=1',
+  })
+  assert.equal(followed.blocked, undefined)
+  assert.deepEqual(followed.body, {
+    url: 'https://github.com/equipe/pile.git',
+    branch: 'main',
+    composePath: 'deploy/compose.yml',
+    env: { TAG: '1' },
+  })
 })
 
 test('les fichiers saisis dans Dokploy suivent leur service', () => {

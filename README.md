@@ -58,7 +58,9 @@ Un Dockerfile du dépôt les demande avec `ARG NOM`, et la valeur reste alors da
 - **Équipes** : dans les réglages d’un projet, « Membres » ajoute un compte existant. Le développeur déploie, redémarre,
   modifie les variables et ouvre un terminal. Le lecteur voit l'état et les journaux, sans les secrets. Les ressources
   restent comptées au propriétaire.
-- **Compose** : `build:` construit les images depuis un dépôt (`context` et `dockerfile` seulement).
+- **Compose** : écrit dans l’interface, ou suivi dans un dépôt et relu à chaque déploiement avec les fichiers qu’il monte.
+  Les `${NOM}` viennent de l’onglet Variables. `build:` construit les images. Les options sans effet ici (réseaux, noms de
+  conteneurs, étiquettes…) sont citées dans le journal ; celles qui donnent accès au serveur sont refusées.
 - **Automatisation** : commande avant chaque déploiement, tâches planifiées (heures en temps universel), aperçu par
   demande de fusion.
 - **GitHub** : sur la page Intégrations, l'administrateur crée l'application GitHub en un clic, sans recopier de clé. Chaque utilisateur clique ensuite sur « Connecter GitHub » et choisit ses dépôts. Le déploiement à chaque push demande que la plateforme soit accessible depuis Internet.

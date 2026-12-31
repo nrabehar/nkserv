@@ -1,23 +1,31 @@
 import { parseDocument } from 'yaml'
+import { decrypt } from '../../core/crypto.ts'
+import { type Row } from '../../core/database.ts'
 import { badRequest, parseInteger, parseNumber, parseSlug } from '../../core/validation.ts'
+import { normalizeCompose } from './compose.compat.ts'
+import { parseFilePath } from './service.files.ts'
 import { parseEnv, parseImage, parseMountPath, parseRelativePath } from './service.validation.ts'
 
 export type ComposeUnit = {
   name: string
   /** Vide quand l'image est construite depuis le dépôt. */
   image: string
-  build?: { context: string; dockerfile: string }
+  build?: { context: string; dockerfile: string; target?: string; args: Record<string, string> }
   command?: string[]
   entrypoint?: string[]
+  user?: string
+  workingDir?: string
   env: Record<string, string>
   cpu: number
   memoryMb: number
   volumes: { name: string; path: string }[]
+  /** Fichiers ou dossiers du dépôt à poser dans le conteneur. */
+  binds: { from: string; path: string }[]
   dependsOn: string[]
   port?: number
 }
 
-const TOP = ['version', 'name', 'services', 'volumes']
+const TOP = ['version', 'name', 'services', 'volumes', 'secrets', 'configs']
 
 const SERVICE = [
   'build',
@@ -28,8 +36,12 @@ const SERVICE = [
   'ports',
   'expose',
   'volumes',
+  'secrets',
+  'configs',
   'depends_on',
   'restart',
+  'user',
+  'working_dir',
   'deploy',
   'cpus',
   'mem_limit',
@@ -38,10 +50,9 @@ const SERVICE = [
 const WHY: Record<string, string> = {
   privileged: 'donnerait accès au serveur',
   network_mode: 'le réseau est géré par la plateforme',
-  networks: 'le réseau est géré par la plateforme',
   cap_add: 'droits supplémentaires interdits',
   devices: 'accès au matériel interdit',
-  env_file: 'utiliser environment',
+  env_file: 'seul un fichier .env du même dossier est accepté',
 }
 
 const obj = (value: unknown, name: string): Record<string, unknown> =>
@@ -55,19 +66,12 @@ const only = (object: Record<string, unknown>, allowed: string[], where: string)
       badRequest(`Compose : option « ${key.slice(0, 60)} » refusée dans ${where}${WHY[key] ? ` (${WHY[key]})` : ''}`)
 }
 
-const words = (value: unknown, name: string): string[] | undefined => {
-  if (value === undefined || value === null) return undefined
-  if (typeof value === 'string')
-    return value
-      .split(/\s+/)
-      .filter(Boolean)
-      .some((w) => /["'$`\\]/.test(w))
-      ? badRequest(`Compose : écrire ${name} sous forme de liste`)
-      : value.split(/\s+/).filter(Boolean)
-  return Array.isArray(value) && value.length <= 100 && value.every((x) => ['string', 'number'].includes(typeof x))
-    ? value.map(String)
-    : badRequest(`Compose : ${name} invalide`)
-}
+const words = (value: unknown, name: string): string[] | undefined =>
+  value === undefined || value === null
+    ? undefined
+    : Array.isArray(value) && value.length <= 100 && value.every((x) => ['string', 'number'].includes(typeof x))
+      ? value.map(String)
+      : badRequest(`Compose : ${name} invalide`)
 
 export function memory(value: unknown): number {
   const match = /^(\d+(?:\.\d+)?)\s*([kmg]?)b?$/i.exec(String(value))
@@ -77,11 +81,28 @@ export function memory(value: unknown): number {
   )
 }
 
+const parseUser = (value: unknown) =>
+  /^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}(:[A-Za-z0-9_][A-Za-z0-9_-]{0,31})?$/.test(String(value))
+    ? String(value)
+    : badRequest('Compose : user invalide')
+
+/** Une liste « NOM=valeur » ou un objet. */
+function environment(value: unknown, where: string): Record<string, unknown> {
+  if (!Array.isArray(value)) return value ? obj(value, where) : {}
+  const env: Record<string, unknown> = {}
+  for (const entry of value) {
+    const separator = String(entry).indexOf('=')
+    if (separator < 1) badRequest(`Compose : variable sans valeur dans « ${where} »`)
+    env[String(entry).slice(0, separator)] = String(entry).slice(separator + 1)
+  }
+  return env
+}
+
 /** « build: ./api » ou « build: { context, dockerfile } », toujours à l'intérieur du dépôt. */
 function parseBuild(value: unknown, name: string): ComposeUnit['build'] {
   if (value === undefined) return undefined
   const options = typeof value === 'string' ? { context: value } : obj(value, `${name}.build`)
-  only(options, ['context', 'dockerfile'], `${name}.build`)
+  only(options, ['context', 'dockerfile', 'target', 'args'], `${name}.build`)
   const path = (entry: unknown, fallback: string) =>
     parseRelativePath(
       String(entry ?? fallback)
@@ -89,20 +110,48 @@ function parseBuild(value: unknown, name: string): ComposeUnit['build'] {
         .replace(/\/+$/, '') || '.',
       'Compose : build',
     )
-  return { context: path(options.context, '.'), dockerfile: path(options.dockerfile, 'Dockerfile') }
+  const target = options.target === undefined ? undefined : String(options.target)
+  if (target && !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(target)) badRequest('Compose : build.target invalide')
+  return {
+    context: path(options.context, '.'),
+    dockerfile: path(options.dockerfile, 'Dockerfile'),
+    target,
+    args: parseEnv(environment(options.args, `${name}.build.args`)),
+  }
 }
 
-export function parseCompose(text: unknown, defaults: { cpu: number; memoryMb: number }): ComposeUnit[] {
+/** Le fichier enregistré d'un service. Ses variables ont été contrôlées en même temps que lui. */
+export const storedUnits = (service: Row) =>
+  readCompose(decrypt(service.config.composeEnc), {
+    cpu: 0.25,
+    memoryMb: 128,
+    variables: service.env_enc ? JSON.parse(decrypt(service.env_enc)) : {},
+    repository: !!service.config.composePath,
+  })
+
+export type ComposeOptions = {
+  cpu: number
+  memoryMb: number
+  /** Valeurs de `${NOM}` dans le fichier. */
+  variables?: Record<string, string>
+  /** Fichier lu dans un dépôt : ses « ./fichier:/chemin » désignent d'autres fichiers du dépôt. */
+  repository?: boolean
+}
+
+export const parseCompose = (text: unknown, options: ComposeOptions): ComposeUnit[] => readCompose(text, options).units
+
+export function readCompose(text: unknown, defaults: ComposeOptions): { units: ComposeUnit[]; ignored: string[] } {
   if (typeof text !== 'string' || text.length > 65536) return badRequest('Compose : fichier de 64 Ko au plus')
-  if (/\$\{|\$[A-Za-z_]/.test(text)) badRequest('Compose : variables « $ » non prises en charge, écrire les valeurs')
-  const doc = parseDocument(text, { merge: false, uniqueKeys: true })
+  const doc = parseDocument(text, { merge: true, uniqueKeys: true })
   if (doc.errors.length) badRequest(`Compose : ${doc.errors[0]!.message.split('\n')[0]}`)
-  let root: Record<string, unknown>
+  let content: unknown
   try {
-    root = obj(doc.toJS({ maxAliasCount: 0 }), 'le fichier')
+    // La limite arrête les alias imbriqués qui gonfleraient la mémoire.
+    content = doc.toJS({ maxAliasCount: 50 })
   } catch {
-    return badRequest('Compose : alias YAML refusés')
+    return badRequest('Compose : trop d’alias YAML')
   }
+  const { root, ignored } = normalizeCompose(obj(content, 'le fichier'), defaults.variables ?? {})
   only(root, TOP, 'le fichier')
   const declared = root.volumes === undefined || root.volumes === null ? {} : obj(root.volumes, 'volumes')
   for (const [name, value] of Object.entries(declared)) {
@@ -116,14 +165,6 @@ export function parseCompose(text: unknown, defaults: { cpu: number; memoryMb: n
   const units = services.map(([name, raw]): ComposeUnit => {
     const service = obj(raw, name)
     only(service, SERVICE, `« ${name} »`)
-    let env: Record<string, unknown> = {}
-    if (Array.isArray(service.environment))
-      for (const entry of service.environment) {
-        const separator = String(entry).indexOf('=')
-        if (separator < 1) badRequest(`Compose : variable sans valeur dans « ${name} »`)
-        env[String(entry).slice(0, separator)] = String(entry).slice(separator + 1)
-      }
-    else if (service.environment) env = obj(service.environment, `${name}.environment`)
     let cpu = service.cpus
     let mem = service.mem_limit
     if (service.deploy !== undefined) {
@@ -148,14 +189,31 @@ export function parseCompose(text: unknown, defaults: { cpu: number; memoryMb: n
         ? parseInteger(Number(match[1]), 'Port', 1, 65535)
         : badRequest(`Compose : port « ${String(port).slice(0, 40)} » non pris en charge`)
     })
-    const volumes = list(service.volumes, 'volumes').map((value) => {
+    const binds: ComposeUnit['binds'] = []
+    const volumes = list(service.volumes, 'volumes').flatMap((value) => {
       const parts = typeof value === 'string' ? value.split(':') : []
+      if (parts.length === 2 && /^\.\.?(\/|$)/.test(parts[0]!)) {
+        if (!defaults.repository)
+          badRequest(`Compose : « ${parts[0]!.slice(0, 80)} » n’existe pas ici, ajouter ce fichier dans l’onglet Fichiers`)
+        binds.push({ from: parts[0]!, path: parseFilePath(parts[1]!.replace(/\/+$/, '')) })
+        return []
+      }
       if (parts.length !== 2 || !Object.hasOwn(declared, parts[0]!))
         badRequest(
           `Compose : volume « ${JSON.stringify(value).slice(0, 80)} » refusé, seuls les volumes nommés et déclarés sont permis`,
         )
-      return { name: parts[0]!, path: parseMountPath(parts[1]) }
+      return [{ name: parts[0]!, path: parseMountPath(parts[1]) }]
     })
+    for (const kind of ['secrets', 'configs'] as const)
+      for (const entry of list(service[kind], kind)) {
+        const { source, target, ...rest } = typeof entry === 'string' ? { source: entry } : obj(entry, `${name}.${kind}`)
+        only(rest, ['uid', 'gid', 'mode'], `${name}.${kind}`)
+        const path = String(target ?? source)
+        const from = sharedFile(root[kind], String(source), kind)
+        if (!defaults.repository) badRequest(`Compose : « ${from} » n’existe pas ici, ajouter ce fichier dans l’onglet Fichiers`)
+        const folder = kind === 'secrets' ? '/run/secrets/' : '/'
+        binds.push({ from, path: parseFilePath(path.startsWith('/') ? path : folder + path) })
+      }
     const deps = Array.isArray(service.depends_on)
       ? service.depends_on.map(String)
       : service.depends_on
@@ -169,15 +227,28 @@ export function parseCompose(text: unknown, defaults: { cpu: number; memoryMb: n
       image: build ? '' : parseImage(service.image),
       command: words(service.command, 'command'),
       entrypoint: words(service.entrypoint, 'entrypoint'),
-      env: parseEnv(env),
+      user: service.user === undefined ? undefined : parseUser(service.user),
+      workingDir: service.working_dir === undefined ? undefined : parseFilePath(service.working_dir),
+      // Le point est courant dans les images Java, par exemple « discovery.type ».
+      env: parseEnv(environment(service.environment, name), /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/),
       cpu: cpu === undefined ? defaults.cpu : parseNumber(Number(cpu), 'cpus', 0.05, 256),
       memoryMb: mem === undefined ? defaults.memoryMb : parseInteger(memory(mem), 'mémoire (Mo)', 32, 1048576),
       volumes,
+      binds,
       dependsOn: deps,
       port: ports[0],
     }
   })
-  return sortUnits(units)
+  return { units: sortUnits(units), ignored }
+}
+
+/** Le fichier du dépôt derrière un secret ou une configuration. */
+function sharedFile(declared: unknown, name: string, kind: string): string {
+  const all = declared ? obj(declared, kind) : {}
+  const entry = Object.hasOwn(all, name) ? obj(all[name], `${kind}.${name}`) : badRequest(`Compose : ${kind}.${name} non déclaré`)
+  only(entry, ['file'], `${kind}.${name}`)
+  const file = String(entry.file ?? '')
+  return !file || /^[/~]/.test(file) ? badRequest(`Compose : ${kind}.${name} doit désigner un fichier du dépôt`) : file
 }
 
 export function sortUnits<T extends { name: string; dependsOn: string[] }>(units: T[]): T[] {

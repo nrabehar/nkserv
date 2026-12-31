@@ -23,6 +23,8 @@ export type Unit = {
   image: string
   command?: string[]
   entrypoint?: string[]
+  user?: string
+  workingDir?: string
   env: Record<string, string>
   cpu: number
   memoryMb: number
@@ -41,6 +43,10 @@ export type BuildSpec = {
   mode: 'auto' | 'dockerfile' | 'static'
   dockerfile: string
   tag: string
+  /** Étape du Dockerfile à construire. */
+  target?: string
+  /** Valeurs des « ARG », en plus des variables du service. */
+  args?: Record<string, string>
   token?: string
   env?: Record<string, string>
 }

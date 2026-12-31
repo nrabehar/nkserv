@@ -35,7 +35,11 @@ export class BuildContainer {
     this.#output = output
   }
 
-  static async start(spec: DeploySpec, signal: AbortSignal, output: ReturnType<typeof createBuildLog>): Promise<BuildContainer> {
+  static async start(
+    spec: Pick<DeploySpec, 'deploymentId' | 'userId' | 'limits'>,
+    signal: AbortSignal,
+    output: ReturnType<typeof createBuildLog>,
+  ): Promise<BuildContainer> {
     const { limits } = spec
     const container = new BuildContainer(`nk-build-${spec.deploymentId}`, signal, output)
     const parent = await setUserCap('build', spec.userId, {

@@ -13,11 +13,11 @@ export function parseImage(value: unknown): string {
   return image
 }
 
-export function parseEnv(value: unknown): Record<string, string> {
+export function parseEnv(value: unknown, names = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/): Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return badRequest('Variables : objet attendu')
   const out: Record<string, string> = {}
   for (const [key, entry] of Object.entries(value)) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key)) badRequest(`Variable « ${key.slice(0, 40)} » : nom invalide`)
+    if (!names.test(key)) badRequest(`Variable « ${key.slice(0, 40)} » : nom invalide`)
     const val = entry === null ? '' : typeof entry === 'object' ? badRequest(`Variable ${key} : valeur invalide`) : String(entry)
     if (val.includes('\0')) badRequest(`Variable ${key} : valeur invalide`)
     out[key] = val

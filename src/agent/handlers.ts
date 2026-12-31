@@ -1,4 +1,5 @@
 // Liste fermée des opérations que la plateforme peut demander.
+import { readRepository } from './build/repository.ts'
 import { send } from './connection.ts'
 import { createBackup, removeBackup, restoreBackup, uploadBackup } from './runtime/backups.ts'
 import { importChunk, importDatabase } from './runtime/database-import.ts'
@@ -56,6 +57,7 @@ const operations: Record<string, (params: any, context: Context) => Promise<unkn
   importDatabase,
   importVolume,
   runTask,
+  readRepository,
   containers: listInventory,
   accessLog,
   diskUsage,

@@ -1,4 +1,4 @@
-import { filesOf, readFiles } from '../services/service.files.ts'
+import { allFiles, filesOf } from '../services/service.files.ts'
 import { EventEmitter } from 'node:events'
 import { type DeploySpec } from '../../../shared/types.ts'
 import { config } from '../../core/config.ts'
@@ -55,6 +55,7 @@ export async function runDeployment(deployment: Row) {
     const limits = mergeLimits(deployment)
     log(`[nkserv] Initialisation du déploiement de « ${service.name} »`)
     const plan: DeploymentPlan = JSON.parse(decrypt(deployment.snapshot.enc))
+    if (plan.ignored?.length) log(`[nkserv] Options du fichier Compose sans effet ici : ${plan.ignored.join(', ')}`)
     const env = service.env_enc ? JSON.parse(decrypt(service.env_enc)) : {}
     const project = await queryOne('SELECT env_enc FROM projects WHERE id = $1', [service.project_id])
     const environment = await queryOne('SELECT env_enc FROM environments WHERE id = $1', [service.environment_id])
@@ -65,7 +66,7 @@ export async function runDeployment(deployment: Row) {
         source?.env_enc ? JSON.parse(decrypt(source.env_enc)) : {},
       ),
     )
-    const files = readFiles(service)
+    const files = allFiles(service)
     const usage = await getUsage(deployment.user_id)
     const token = await repositoryToken(service)
     if (token) secrets.push(token)

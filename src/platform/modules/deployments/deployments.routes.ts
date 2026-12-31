@@ -5,6 +5,7 @@ import { type ApiRequest, openEventStream } from '../../core/http.ts'
 import { findShared } from '../../core/ownership.ts'
 import { badRequest } from '../../core/validation.ts'
 import { audit } from '../audit/audit.service.ts'
+import { deployService } from './deploy-service.ts'
 import { deploymentLogBus } from './deployment.runner.ts'
 import { cancelDeployment, enqueueDeployment } from './deployment.service.ts'
 import { deploymentView } from './deployment.view.ts'
@@ -20,7 +21,9 @@ export async function deploymentsRoutes(app: FastifyInstance) {
       // Un push suivant ne doit pas annuler le retour arrière sans que l'utilisateur le décide.
       await queryMany('UPDATE services SET auto_deploy = false WHERE id = $1', [service.id])
     }
-    const deployment = await enqueueDeployment(service, from ? 'retour arrière' : 'manuel', { from })
+    const deployment = from
+      ? await enqueueDeployment(service, 'retour arrière', { from })
+      : await deployService(service, 'manuel')
     await audit(req, 'service.deployer', service.id, { deploiement: deployment.id })
     return deploymentView(deployment)
   })

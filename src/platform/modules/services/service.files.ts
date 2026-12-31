@@ -36,7 +36,10 @@ export function parseFiles(value: unknown, targets: string[]): ServiceFile[] {
   return files
 }
 
-export const readFiles = (service: Row): ServiceFile[] => (service.files_enc ? JSON.parse(decrypt(service.files_enc)) : [])
+const stored = (sealed: string | null): ServiceFile[] => (sealed ? JSON.parse(decrypt(sealed)) : [])
+export const readFiles = (service: Row) => stored(service.files_enc)
+/** Ceux du dépôt d'abord : un fichier saisi dans l'interface les remplace. */
+export const allFiles = (service: Row) => [...stored(service.repository_files_enc), ...stored(service.files_enc)]
 
 /** Ceux d'un conteneur : `name` est son nom, sans le numéro d'instance. */
 export const filesOf = (files: ServiceFile[], name: string) =>

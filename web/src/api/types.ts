@@ -26,7 +26,9 @@ export type Me = {
 
 export type ServiceKind = 'git' | 'image' | 'compose' | 'database'
 export type ServiceConfig = Partial<
-  Record<'url' | 'branch' | 'root' | 'mode' | 'dockerfile' | 'image' | 'engine' | 'healthPath', string> & { port: number }
+  Record<'url' | 'branch' | 'root' | 'mode' | 'dockerfile' | 'image' | 'engine' | 'healthPath' | 'composePath', string> & {
+    port: number
+  }
 >
 export type ServiceSummary = {
   id: string

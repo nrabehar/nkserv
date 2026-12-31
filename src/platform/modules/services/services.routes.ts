@@ -4,14 +4,14 @@ import { SITE_USER } from '../domains/proxy-config.ts'
 import type { FastifyInstance } from 'fastify'
 import { config } from '../../core/config.ts'
 import { decrypt, encrypt, randomToken } from '../../core/crypto.ts'
-import { type Db, queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
+import { queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
 import { HttpError } from '../../core/errors.ts'
 import { type ApiRequest, openEventStream } from '../../core/http.ts'
 import { findOwned, findShared } from '../../core/ownership.ts'
 import { badRequest, parseChoice, parseSlug, parseString, parseInteger } from '../../core/validation.ts'
 import { audit } from '../audit/audit.service.ts'
 import { databaseEnv, databaseUrl } from '../databases/engines.ts'
-import { enqueueDeployment } from '../deployments/deployment.service.ts'
+import { deployService } from '../deployments/deploy-service.ts'
 import { environmentOf } from '../environments/environments.service.ts'
 import { deploymentView } from '../deployments/deployment.view.ts'
 import { appUrl } from '../domains/app-url.ts'
@@ -23,7 +23,7 @@ import { ownConnection, tokenFor } from '../git/connections.service.ts'
 import { githubApp } from '../git/github-app.service.ts'
 import { createWebhook, repositoryPath } from '../git/forge.ts'
 import { destroyService } from './service.removal.ts'
-import { parseServiceInput } from './service.input.ts'
+import { addVolume, parseServiceInput } from './service.input.ts'
 import { parseEnv } from './service.validation.ts'
 import { measuredUsage } from '../metrics/live.ts'
 import { advise } from './resource-advice.ts'
@@ -36,9 +36,9 @@ export async function servicesRoutes(app: FastifyInstance) {
     const body = req.body ?? {}
     const kind = parseChoice(body.kind, 'Type', ['image', 'git', 'compose', 'database'])
     const name = parseSlug(body.name, 'Nom')
-    const input = parseServiceInput(kind, body)
-    const password = randomToken(24)
-    const env = { ...parseEnv(body.env ?? {}), ...(kind === 'database' ? databaseEnv(input.config.engine!, password) : {}) }
+    const given = parseEnv(body.env ?? {})
+    const input = parseServiceInput(kind, body, undefined, given)
+    const env = { ...given, ...(kind === 'database' ? databaseEnv(input.config.engine!, randomToken(24)) : {}) }
     if (input.config.url && !config.allowPrivateGit) await assertPublicGitUrl(input.config.url)
     const { connection, appConnection, gitToken } = await gitAccess(body, req.user.id, input.config.url)
     const hookSecret = randomToken()
@@ -77,7 +77,7 @@ export async function servicesRoutes(app: FastifyInstance) {
     await audit(req, 'service.creer', service.id, { kind })
     // La forge doit pouvoir joindre la plateforme : sinon le webhook reste à poser à la main.
     let hookInstalled = await installWebhook(connection, input.config.url, service.id, hookSecret)
-    const deployment = body.deploy === false ? null : (await enqueueDeployment(service, 'création')).id
+    const deployment = body.deploy === false ? null : (await deployService(service, 'création')).id
     // L'application GitHub reçoit les push sans webhook à poser, si elle est joignable.
     if (appConnection) hookInstalled = !!(await githubApp())?.webhooks
     return { id: service.id, deployment, hookInstalled }
@@ -109,12 +109,6 @@ export async function servicesRoutes(app: FastifyInstance) {
         return false
       })
   }
-
-  const addVolume = (db: Db, service: Row, volume: { name: string; path: string; sizeMb: number }) =>
-    db.query(
-      'INSERT INTO volumes(service_id, user_id, name, mount_path, size_mb) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',
-      [service.id, service.user_id, volume.name, volume.path, volume.sizeMb],
-    )
 
   const sizeAdvice = (service: Row, units: { oomKilled: boolean }[]) =>
     advise(
@@ -206,7 +200,7 @@ export async function servicesRoutes(app: FastifyInstance) {
       body.kind !== undefined && ['git', 'image'].includes(service.kind)
         ? parseChoice(body.kind, 'Type', ['git', 'image'])
         : service.kind
-    const input = parseServiceInput(kind, body, service)
+    const input = parseServiceInput(kind, body, service, body.env === undefined ? undefined : parseEnv(body.env))
     if (input.config.url && !config.allowPrivateGit) await assertPublicGitUrl(input.config.url)
     const replicas = body.replicas === undefined ? service.replicas : parseInteger(body.replicas, 'Instances', 1, 5)
     if (replicas > 1) {
