@@ -348,6 +348,24 @@ const step = async (path, body = {}, seconds = 1200) => {
   )
   return state
 }
+// Arrêtée en route, elle rend la main sans rien laisser « en cours », puis repart.
+await nkserv('POST', '/admin/dokploy/reprise', {})
+await until(
+  'premier service',
+  async () => (await nkserv('GET', '/admin/dokploy')).items.some((item) => item.status === 'en cours'),
+  300,
+)
+await nkserv('POST', '/admin/dokploy/arret', {})
+const halted = await until(
+  'arrêt',
+  async () => {
+    const current = await nkserv('GET', '/admin/dokploy')
+    return !current.job.running && current
+  },
+  180,
+)
+assert.match(halted.job.error, /demande/)
+assert.ok(!halted.items.some((item) => item.status === 'en cours'))
 const prepared = await step('reprise')
 assert.equal(prepared.phase, 'préparé')
 assert.match(await visit('vitrine.example.com'), /Name: commun/, 'Dokploy sert toujours les sites')
