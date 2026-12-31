@@ -154,7 +154,7 @@ export async function analyse() {
         notes: [...new Set(notes)],
       })),
     })),
-    github: tables.github!.filter((entry) => entry.githubInstallationId).map((entry) => entry.githubAppName ?? 'GitHub'),
+    github: tables.github!.filter((entry) => entry.githubInstallationId).map(appName),
   }
 }
 
@@ -268,6 +268,13 @@ async function raiseLimits(userId: string, projects: ProjectPlan[]) {
   await queryMany('UPDATE users SET limit_overrides = $2 WHERE id = $1', [userId, JSON.stringify(overrides)])
 }
 
+/** Dokploy enregistre l'adresse de l'application : son nom, unique sur GitHub, en est la fin. */
+const appName = (row: Row): string =>
+  String(row.githubAppName ?? '')
+    .split('/')
+    .filter(Boolean)
+    .at(-1) ?? String(row.githubAppId)
+
 /** L'application GitHub de Dokploy, avec ses clés : dépôts privés et déploiement automatique, sans rien reconnecter. */
 async function githubConnection(source: Source, userId: string, githubId: string, fallbackLogin: string) {
   const row = source.tables.github!.find((entry) => entry.githubId === githubId)
@@ -281,9 +288,9 @@ async function githubConnection(source: Source, userId: string, githubId: string
   }
   const login = await installationLogin(own, row.githubInstallationId).catch(() => fallbackLogin)
   const connection = await queryOne(
-    `INSERT INTO git_connections(user_id, provider, base_url, login, installation_id, app_enc) VALUES ($1,'github',$2,$3,$4,$5)
-     ON CONFLICT (user_id, provider, base_url, login) DO UPDATE SET login = EXCLUDED.login RETURNING id`,
-    [userId, config.github.url, login, row.githubInstallationId, encrypt(JSON.stringify(own))],
+    `INSERT INTO git_connections(user_id, provider, base_url, login, installation_id, app_enc, app_name) VALUES ($1,'github',$2,$3,$4,$5,$6)
+     ON CONFLICT (user_id, provider, base_url, login, app_name) DO UPDATE SET installation_id = EXCLUDED.installation_id, app_enc = EXCLUDED.app_enc RETURNING id`,
+    [userId, config.github.url, login, row.githubInstallationId, encrypt(JSON.stringify(own)), appName(row)],
   )
   return connection!.id as string
 }

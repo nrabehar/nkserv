@@ -11,7 +11,7 @@ import { TokenConnect } from '@/features/account/TokenConnect'
 import { useResource } from '@/hooks/useResource'
 import { runAction } from '@/lib/feedback'
 
-type Connection = { id: string; provider: 'github' | 'gitlab'; baseUrl: string; login: string; app: boolean }
+type Connection = { id: string; provider: 'github' | 'gitlab'; baseUrl: string; login: string; appName: string; app: boolean }
 
 const PROVIDERS = [
   { value: 'github', label: 'GitHub' },
@@ -37,7 +37,7 @@ export function ForgesPanel() {
             compact
             items={data}
             itemKey={(connection) => connection.id}
-            search={(connection) => `${connection.login} ${connection.baseUrl}`}
+            search={(connection) => `${connection.login} ${connection.appName} ${connection.baseUrl}`}
             empty={{ icon: GitBranch, title: 'Aucun compte' }}
             filters={[{ label: 'Forge', options: PROVIDERS, match: (connection, value) => connection.provider === value }]}
             sorts={[{ label: 'Par compte', compare: byText((connection) => connection.login) }]}
@@ -47,7 +47,9 @@ export function ForgesPanel() {
                 {shown.map((connection) => (
                   <li key={connection.id} className="flex items-center gap-3 px-3 py-2 text-sm">
                     <span className="font-medium">{connection.login}</span>
-                    <span className="text-muted-foreground text-xs break-all">{new URL(connection.baseUrl).host}</span>
+                    <span className="text-muted-foreground text-xs break-all">
+                      {connection.appName || new URL(connection.baseUrl).host}
+                    </span>
                     <Button
                       variant="ghost"
                       size="icon-sm"

@@ -148,7 +148,7 @@ export async function linkInstallations(code: string, userId: string): Promise<n
     if (!(await controls(token, me.id, installation.account))) continue
     await queryOne(
       `INSERT INTO git_connections(user_id, provider, base_url, login, installation_id) VALUES ($1,'github',$2,$3,$4)
-       ON CONFLICT (user_id, provider, base_url, login)
+       ON CONFLICT (user_id, provider, base_url, login, app_name)
        DO UPDATE SET installation_id = EXCLUDED.installation_id, token_enc = NULL, app_enc = NULL RETURNING id`,
       [userId, webUrl(), installation.account.login, installation.id],
     )
