@@ -52,7 +52,8 @@ export function AlertsPanel() {
           }}
         >
           <TextInput
-            label="Webhook Slack, Discord ou autre"
+            label="Webhook"
+            hint="Slack, Discord, Teams, Google Chat, Mattermost ou ntfy. Telegram : https://api.telegram.org/bot<jeton>/sendMessage?chat_id=<numéro>"
             name="webhook"
             type="url"
             required

@@ -65,7 +65,7 @@ Un Dockerfile du dépôt les demande avec `ARG NOM`, et la valeur reste alors da
   demande de fusion.
 - **GitHub** : sur la page Intégrations, l'administrateur crée l'application GitHub en un clic, sans recopier de clé. Chaque utilisateur clique ensuite sur « Connecter GitHub » et choisit ses dépôts. Le déploiement à chaque push demande que la plateforme soit accessible depuis Internet.
 - **GitLab** : la page Intégrations enregistre un jeton, puis les dépôts se choisissent dans une liste.
-- **Alertes et sauvegardes** : e-mail ou webhook ; copie des sauvegardes vers un stockage compatible S3.
+- **Alertes et sauvegardes** : e-mail ou webhook (Slack, Discord, Teams, Google Chat, Telegram, ntfy…) ; copie des sauvegardes vers un stockage compatible S3.
 - **Bases de données** : PostgreSQL, MySQL, MariaDB, MongoDB et Redis, en plusieurs versions choisies à la création.
 - **Copies** : « Dupliquer » recrée un service ou un projet, à l’arrêt et avec des volumes vides.
 - **Fichiers** : l’onglet Fichiers pose des fichiers de configuration dans le conteneur, sans reconstruire l’image.
