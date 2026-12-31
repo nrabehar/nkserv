@@ -1,3 +1,4 @@
+import { cn } from 'cn'
 import { CopyPlus, ExternalLink, FolderInput, Link2, MoreVertical, Play, Rocket, RotateCw, Square, Trash2, X } from 'lucide-react'
 import type { ServiceDetail } from '@/api/types'
 import { StatusBadge } from '@/components/common/StatusBadge'
@@ -42,10 +43,12 @@ export function ServiceHeader({ service, reload }: Props) {
           <StatusBadge status={service.state} className="text-xs" />
         </div>
         <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-          <span className="flex-none">{KIND_LABELS[service.kind]}</span>
+          <span className={cn('flex-none', domain && '@max-md:hidden')}>{KIND_LABELS[service.kind]}</span>
           {domain && (
             <>
-              <span aria-hidden>·</span>
+              <span aria-hidden className="@max-md:hidden">
+                ·
+              </span>
               <a
                 href={domain.url}
                 target="_blank"
@@ -106,12 +109,12 @@ export function ServiceHeader({ service, reload }: Props) {
         {service.access !== 'viewer' && (
           <Button
             size="sm"
-            className="px-4 font-semibold"
+            className="font-semibold @md:px-4"
             onClick={deploy}
             disabled={!service.configured}
             title={service.configured ? undefined : "Enregistrez d'abord la source"}
           >
-            <Rocket /> Déployer
+            <Rocket /> <span className="@max-md:sr-only">Déployer</span>
           </Button>
         )}
         <Button
