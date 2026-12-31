@@ -124,10 +124,10 @@ export class Stack {
   }
 
   /** Visite un site à travers le proxy. Statut 0 si la connexion échoue. */
-  visit(host: string): Promise<{ status: number; body: string }> {
+  visit(host: string, path = '/'): Promise<{ status: number; body: string }> {
     return new Promise((resolve) => {
       const request = http.get(
-        { host: '127.0.0.1', port: PROXY_PORT, headers: { host }, agent: false, timeout: 4000 },
+        { host: '127.0.0.1', port: PROXY_PORT, path, headers: { host }, agent: false, timeout: 4000 },
         (response) => {
           let body = ''
           response.on('data', (chunk) => (body += chunk))
