@@ -248,12 +248,31 @@ export function convertApplication(app: Any): Plan {
 }
 
 const ENGINE = { postgres: 'postgres', mysql: 'mysql', mariadb: 'mariadb', mongo: 'mongodb', redis: 'redis' }
+/** Versions que nkserv propose, de la plus récente à la plus ancienne. */
+const VERSIONS: Record<string, string[]> = {
+  postgres: ['18', '17', '16', '15'],
+  mysql: ['8.4', '8.0'],
+  mariadb: ['11.8', '11.4', '10.11'],
+  mongodb: ['8', '7'],
+  redis: ['8', '7'],
+}
+
+/** La même version, sinon la suivante : un export se relit dans une version plus récente, rarement l'inverse. */
+export function closestVersion(engine: string, image: unknown): string {
+  const versions = VERSIONS[engine]!
+  const tag = /:v?(\d+(?:\.\d+)?)/.exec(String(image ?? ''))?.[1]
+  if (!tag) return versions[0]!
+  const same = versions.find((version) => version === tag || tag.startsWith(`${version}.`) || version.startsWith(`${tag}.`))
+  return same ?? versions.findLast((version) => version.localeCompare(tag, 'en', { numeric: true }) > 0) ?? versions[0]!
+}
+
 export type DokployEngine = keyof typeof ENGINE
 
 export function convertDatabase(type: DokployEngine, base: Any): Plan {
   const plan = start(base, base[`${type}Id`], 'database')
   const engine = ENGINE[type]
-  plan.body = { engine, ...resources(base, engine === 'mysql' || engine === 'mongodb' ? 512 : 256), volumeSizeMb: 1024 }
+  const version = closestVersion(engine, base.dockerImage)
+  plan.body = { engine, version, ...resources(base, engine === 'mysql' || engine === 'mongodb' ? 512 : 256), volumeSizeMb: 1024 }
   plan.database = {
     engine,
     name: base.databaseName ?? '',
@@ -263,7 +282,7 @@ export function convertDatabase(type: DokployEngine, base: Any): Plan {
   const main = (base.mounts ?? []).find((mount: Any) => mount.type === 'volume')
   // Sert à mesurer la place : le contenu passe par un export, jamais par les fichiers de la base.
   if (main) plan.data = [{ volume: 'data', source: { type: 'volume', from: main.volumeName } }]
-  plan.notes.push(`image ${base.dockerImage} remplacée par celle de nkserv`)
+  plan.notes.push(`${base.dockerImage} devient ${engine} ${version}`)
   if (engine === 'redis') plan.notes.push('contenu de Redis non copié')
   if (base.externalPort) plan.notes.push(`port externe ${base.externalPort} non repris : la base n’est joignable que du projet`)
   if (String(base.env ?? '').trim()) plan.notes.push('variables propres à la base non reprises')

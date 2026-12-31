@@ -26,7 +26,10 @@ export type Me = {
 
 export type ServiceKind = 'git' | 'image' | 'compose' | 'database'
 export type ServiceConfig = Partial<
-  Record<'url' | 'branch' | 'root' | 'mode' | 'dockerfile' | 'image' | 'engine' | 'healthPath' | 'composePath', string> & {
+  Record<
+    'url' | 'branch' | 'root' | 'mode' | 'dockerfile' | 'image' | 'engine' | 'version' | 'healthPath' | 'composePath',
+    string
+  > & {
     port: number
   }
 >

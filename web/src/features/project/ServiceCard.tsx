@@ -11,7 +11,7 @@ export const KIND_ICONS: Record<ServiceKind, LucideIcon> = { git: GitBranch, ima
 const sourceOf = ({ config, kind }: ServiceCardData) => {
   if (kind === 'git') return `${config.url?.replace(/^https?:\/\//, '').replace(/\.git$/, '')} · ${config.branch}`
   if (config.composePath) return `${config.url?.replace(/^https?:\/\//, '').replace(/\.git$/, '')} · ${config.composePath}`
-  return config.image ?? config.engine ?? 'Fichier Compose'
+  return config.image ?? ([config.engine, config.version].filter(Boolean).join(' ') || 'Fichier Compose')
 }
 
 export function ServiceCard({ service }: { service: ServiceCardData }) {

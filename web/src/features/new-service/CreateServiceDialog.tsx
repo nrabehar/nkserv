@@ -43,7 +43,7 @@ export function CreateServiceDialog() {
 }
 
 /** Ce que le serveur reçoit : le nom et le type, plus ce que le modèle choisi impose. */
-function payload({ type, template }: CreateRequest, engine: string) {
+function payload({ type, template }: CreateRequest, engine: string, version: string) {
   if (template?.kind === 'compose')
     // Un seul mot de passe par pile : ses services doivent s'accorder.
     return { kind: 'compose', compose: template.text.replaceAll('__SECRET__', randomSecret()) }
@@ -51,7 +51,7 @@ function payload({ type, template }: CreateRequest, engine: string) {
     const { image, port, memoryMb, volume } = template
     return { kind: 'image', image, port, memoryMb, cpu: 0.25, volumes: volume ? [{ name: 'data', path: volume }] : [] }
   }
-  if (type === 'database' || template?.kind === 'database') return { kind: 'database', engine, cpu: 0.25, memoryMb: 256 }
+  if (type === 'database' || template?.kind === 'database') return { kind: 'database', engine, version, cpu: 0.25, memoryMb: 256 }
   return type === 'compose' ? { kind: 'compose' } : { kind: 'git', cpu: 0.25, memoryMb: 256 }
 }
 
@@ -61,6 +61,9 @@ const baseName = ({ type, template }: CreateRequest, engine: string) =>
 function NameForm({ request }: { request: CreateRequest }) {
   const { data: all, error, reload } = useResource<Project[]>('/projects')
   const [engine, setEngine] = useState((request.template as Template & { engine?: string })?.engine ?? 'postgres')
+  const { versions } = ENGINES.find((entry) => entry.value === engine)!
+  const [picked, setVersion] = useState('')
+  const version = versions.includes(picked) ? picked : versions[0]!
   const [typed, setName] = useState<string>()
   const [chosen, setPlace] = useState(request.environmentId)
   if (!all) return <Loading error={error} onRetry={reload} />
@@ -91,7 +94,7 @@ function NameForm({ request }: { request: CreateRequest }) {
     <Form
       onSubmit={async () => {
         const { id } = await api.post<{ id: string }>(`/projects/${place.project.id}/services`, {
-          ...payload(request, engine),
+          ...payload(request, engine, version),
           name,
           environmentId: place.value,
           deploy: false,
@@ -102,6 +105,15 @@ function NameForm({ request }: { request: CreateRequest }) {
     >
       {request.type === 'database' && !request.template && (
         <SelectInput label="Moteur" options={ENGINES} value={engine} onValueChange={setEngine} />
+      )}
+      {(request.type === 'database' || request.template?.kind === 'database') && (
+        <SelectInput
+          label="Version"
+          hint="Elle ne change plus ensuite : pour en changer, créer une base et y importer les données."
+          options={versions.map((value) => ({ value, label: value }))}
+          value={version}
+          onValueChange={setVersion}
+        />
       )}
       <SlugInput autoFocus value={name} onChange={(event) => setName(event.target.value)} />
       {!request.environmentId && (

@@ -2,6 +2,7 @@ import './env.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  closestVersion,
   convertApplication,
   convertCompose,
   convertDatabase,
@@ -256,4 +257,13 @@ services:
     pile.data.map(({ source }) => source.from),
     ['/etc/dokploy/compose/pile-9/files/site'],
   )
+})
+
+test('une base garde sa version, ou prend la suivante', () => {
+  assert.equal(closestVersion('postgres', 'postgres:16-alpine'), '16')
+  assert.equal(closestVersion('postgres', 'postgres:17.2'), '17')
+  assert.equal(closestVersion('postgres', 'postgres:13'), '15')
+  assert.equal(closestVersion('mysql', 'mysql:8'), '8.4')
+  assert.equal(closestVersion('mariadb', 'mariadb:10.6'), '10.11')
+  assert.equal(closestVersion('mongodb', 'mongo:latest'), '8')
 })

@@ -1,7 +1,7 @@
 import { type BuildSpec, type DeploySpec, type Unit } from '../../../shared/types.ts'
 import { type Row } from '../../core/database.ts'
 import { repositoryFile } from '../services/repository-path.ts'
-import { ENGINES } from '../databases/engines.ts'
+import { databaseImage } from '../databases/engines.ts'
 import { type ComposeUnit, frontUnit, storedUnits } from '../services/compose.parser.ts'
 
 export type DeploymentPlan = {
@@ -63,7 +63,7 @@ export function planDeployment(service: Row, vols: Row[], tagId: string): Deploy
           ...base,
           curated: true,
           name: service.name,
-          image: ENGINES[config.engine as keyof typeof ENGINES].image,
+          image: databaseImage(config.engine, config.version),
           volumes: mounts(),
           ...(config.engine === 'redis'
             ? { command: ['sh', '-c', 'exec redis-server --requirepass "$REDIS_PASSWORD" --appendonly yes'] }

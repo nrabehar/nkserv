@@ -28,7 +28,7 @@ test('les réglages Git reçoivent des valeurs par défaut', () => {
 
 test('une base reçoit un volume, une seule fois', () => {
   const created = parseServiceInput('database', { engine: 'postgres', volumeSizeMb: 512 })
-  assert.deepEqual(created.config, { engine: 'postgres' })
+  assert.deepEqual(created.config, { engine: 'postgres', version: '18' })
   assert.equal(created.volumes[0]?.sizeMb, 512)
   const updated = parseServiceInput('database', {}, { config: created.config, cpu: 0.5, memory_mb: 256 })
   assert.deepEqual(updated.volumes, [])
@@ -40,4 +40,12 @@ test('Compose : le fichier est chiffré et les ressources additionnées', () => 
   assert.equal(memoryMb, 96)
   assert.ok(config.composeEnc && !config.composeEnc.includes('nginx'))
   assert.equal(parseServiceInput('compose', {}, { config }).memoryMb, 96)
+})
+
+test('la version d’une base se choisit à la création et ne change plus', () => {
+  const { config, volumes } = parseServiceInput('database', { engine: 'postgres', version: '16' })
+  assert.deepEqual([config.version, volumes[0]!.path], ['16', '/var/lib/postgresql/data'])
+  const later = parseServiceInput('database', { engine: 'mysql', version: '18' }, { config, cpu: 0.5, memory_mb: 256 })
+  assert.deepEqual([later.config.engine, later.config.version], ['postgres', '16'])
+  assert.throws(() => parseServiceInput('database', { engine: 'postgres', version: '9' }), /Version/)
 })

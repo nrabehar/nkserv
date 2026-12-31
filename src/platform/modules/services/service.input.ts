@@ -19,6 +19,8 @@ export type ServiceConfig = {
   mode?: string
   dockerfile?: string
   engine?: Engine
+  /** Version majeure de la base, choisie à la création. */
+  version?: string
   composeEnc?: string
   /** Chemin du fichier Compose dans le dépôt, quand il y est suivi. */
   composePath?: string
@@ -82,8 +84,7 @@ export function parseServiceInput(
       ...web,
       port: web.port ?? ((body.mode ?? current.mode) === 'static' ? 8080 : 3000),
     }
-  else if (kind === 'database')
-    result = { engine: parseChoice(body.engine ?? current.engine, 'Moteur', Object.keys(ENGINES) as Engine[]) }
+  else if (kind === 'database') result = old ? { engine: current.engine, version: current.version } : parseEngine(body)
   else if (body.compose === undefined && !(current.composeEnc && !(body.composePath && body.composePath !== current.composePath)))
     // Pas encore de fichier, ou un autre chemin dans le dépôt : il sera lu au prochain déploiement.
     result = { healthPath: web.healthPath, ...followed(body, current) }
@@ -109,8 +110,16 @@ export function parseServiceInput(
     }))
   }
   if (kind === 'database')
-    volumes = old ? [] : [{ name: 'data', path: databasePath(result.engine!), sizeMb: size({ sizeMb: body.volumeSizeMb }) }]
+    volumes = old
+      ? []
+      : [{ name: 'data', path: databasePath(result.engine!, result.version!), sizeMb: size({ sizeMb: body.volumeSizeMb }) }]
   return { config: result, cpu, memoryMb, volumes }
+}
+
+function parseEngine(body: any): { engine: Engine; version: string } {
+  const engine = parseChoice(body.engine, 'Moteur', Object.keys(ENGINES) as Engine[])
+  const { versions } = ENGINES[engine]
+  return { engine, version: parseChoice(String(body.version ?? versions[0]), 'Version', versions) }
 }
 
 const volumeSize = (value: unknown) => parseInteger(value ?? 1024, 'Taille du volume (Mo)', 16, 10485760)
