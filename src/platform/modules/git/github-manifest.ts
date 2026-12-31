@@ -1,7 +1,7 @@
 // Description de l'application envoyée à GitHub, et jeton signé qui l'authentifie. Logique pure.
 import { createSign } from 'node:crypto'
 import { isIP } from 'node:net'
-import { isPrivateAddress } from './git-url.ts'
+import { isPrivateAddress } from '../../../shared/addresses.ts'
 
 /** GitHub refuse une adresse de webhook qu'il ne peut pas joindre depuis Internet. */
 export function reachableFromInternet(address: string): boolean {

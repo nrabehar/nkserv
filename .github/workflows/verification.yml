@@ -1,0 +1,50 @@
+name: Vérification
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm run build:web
+      - run: shellcheck deploy/*.sh
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: essai
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:essai@127.0.0.1:5432/postgres
+      NKSERV_MASTER_KEY: '0000000000000000000000000000000000000000000000000000000000000000'
+      NKSERV_PROXY_TOKEN: essai
+      NKSERV_PUBLIC_URL: http://localhost:4000
+      NKSERV_APPS_DOMAIN: apps.localhost
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/migrate.ts
+      # Une seconde fois : rien ne doit être appliqué de nouveau.
+      - run: test -z "$(node scripts/migrate.ts)"

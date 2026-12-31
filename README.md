@@ -119,7 +119,7 @@ Règles à garder :
 - Toute ressource d'un utilisateur se lit avec `findOwned`, qui filtre par propriétaire. Seules les routes ouvertes
   aux membres d'un projet utilisent `findShared`, avec le rôle minimal.
 - Tout ce qui réserve des ressources passe par `lockUser` puis `assertServiceFits`, dans la même transaction.
-- `usage_events` et `ledger` ne se modifient jamais : une correction est une nouvelle ligne.
+- Une adresse donnée par un utilisateur s'appelle avec `fetchPublicUrl` ou `publicFetch`, jamais avec `fetch`.
 - Le schéma change par une nouvelle migration, jamais en modifiant une migration appliquée.
 
 ### Interface

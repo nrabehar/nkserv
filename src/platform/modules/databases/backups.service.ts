@@ -2,7 +2,7 @@
 import { decrypt } from '../../core/crypto.ts'
 import { queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
 import { HttpError } from '../../core/errors.ts'
-import { assertPublicUrl } from '../../core/outbound.ts'
+import { assertPublicUrl, fetchPublicUrl } from '../../core/outbound.ts'
 import { objectUrl, presign, type S3Target } from '../../core/s3.ts'
 import { notify } from '../notifications/notifications.service.ts'
 import { getUsage, lockUser } from '../quotas/quotas.service.ts'
@@ -70,7 +70,7 @@ export async function deleteBackup(service: Row, backup: Row) {
   await askAgent(await getServerId(service), 'removeBackup', { backupId: backup.id })
   const target = backup.offsite_key ? await backupTarget(backup.user_id) : undefined
   if (target) {
-    const response = await fetch(await signedUrl(target, 'DELETE', backup.offsite_key), { method: 'DELETE', redirect: 'manual' })
+    const response = await fetchPublicUrl(await signedUrl(target, 'DELETE', backup.offsite_key), 'Stockage', { method: 'DELETE' })
     await response.body?.cancel()
     if (response.status >= 300 && response.status !== 404) console.error('copie externe non supprimée :', response.status)
   }

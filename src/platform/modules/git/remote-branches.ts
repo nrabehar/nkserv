@@ -1,3 +1,4 @@
+import { publicFetch } from '../../../shared/public-fetch.ts'
 import { badRequest } from '../../core/validation.ts'
 import { assertPublicGitUrl } from './git-url.ts'
 import { parseRefAdvertisement, type RemoteBranches } from './ref-advertisement.ts'
@@ -26,10 +27,12 @@ export async function readRefs(
   // Une seule redirection, contrôlée : GitLab en fait une quand l'adresse n'a pas « .git ».
   for (let attempt = 0; attempt < 2; attempt++) {
     // En développement, seul le dépôt de test de la machine hôte échappe au contrôle.
-    if (!configured && !(allowPrivate && new URL(target).hostname === 'host.docker.internal')) await assertPublicGitUrl(target)
-    const response = await fetch(target, { headers, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() =>
-      badRequest('Dépôt injoignable'),
-    )
+    const trusted = configured || (allowPrivate && new URL(target).hostname === 'host.docker.internal')
+    if (!trusted) await assertPublicGitUrl(target)
+    const signal = AbortSignal.timeout(TIMEOUT_MS)
+    const response = await (
+      trusted ? fetch(target, { headers, redirect: 'manual', signal }) : publicFetch(target, { headers, signal })
+    ).catch(() => badRequest('Dépôt injoignable'))
     const location = response.headers.get('location')
     if (response.status >= 300 && response.status < 400 && location) {
       const next = new URL(location, target)

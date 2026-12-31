@@ -27,7 +27,11 @@ Les réglages et secrets sont dans `/etc/nkserv`, les services `nkserv-platform`
 machine.
 
 Journaux : `journalctl -u nkserv-platform` et `journalctl -u nkserv-agent`. Avec un pare-feu comme UFW, autoriser les
-conteneurs à joindre le port 4000 sur l'adresse de `docker0`, sans l'ouvrir à internet.
+conteneurs à joindre le port 3000 sur l'adresse de `docker0` : Traefik y lit sa configuration.
+
+Le port 3000 écoute sur toutes les interfaces, en HTTP, pour la première connexion. Une fois le domaine réglé, le fermer à
+internet dans le pare-feu. « Fermer l'accès par adresse IP » refuse aussi l'interface aux connexions directes venues
+d'internet, mais laisse répondre `/agent`, `/internal`, `/health` et `/hooks`, qui ont leur propre contrôle.
 
 ## Mettre à jour
 
@@ -90,7 +94,7 @@ sont pas. Deux exceptions : les requêtes DNS (port 53) et les ports publics de 
 | `NKSERV_PROXY_PORT`                | `80`                                                                                                            |
 | `NKSERV_PUBLIC_PROXY`              | `1`, pour que Traefik écoute sur internet                                                                       |
 | `NKSERV_ACME`, `NKSERV_ACME_EMAIL` | `1` et une adresse, pour les certificats HTTPS                                                                  |
-| `NKSERV_HOST`                      | Adresse que Traefik peut joindre depuis son conteneur, jamais exposée à internet                                |
+| `NKSERV_HOST`                      | Adresse que Traefik peut joindre depuis son conteneur. L'installation met `0.0.0.0` : fermer ce port à internet |
 | `NKSERV_PROXY_ENDPOINT`            | Adresse de `/internal/traefik` vue depuis Traefik                                                               |
 | `NKSERV_PROXY_PLATFORM`            | `1` pour que Traefik publie aussi l'interface (réglé par le script d'installation)                              |
 | `NKSERV_TRUST_PROXY`               | `1` seulement si un proxy devant l'interface réécrit `X-Forwarded-For`, comme Traefik                           |

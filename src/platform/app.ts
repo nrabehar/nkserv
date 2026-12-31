@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { config } from './core/config.ts'
 import { HttpError } from './core/errors.ts'
 import { savedAddress } from './modules/settings/address.service.ts'
+import { isDirectAccess } from './modules/settings/direct-access.ts'
 import { registerRoutes } from './routes.ts'
 
 const WEB_ROOT = fileURLToPath(new URL('../../web/dist', import.meta.url))
@@ -26,7 +27,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Accès par adresse IP fermé : seul le domaine sert l'interface. Agents et proxy gardent leurs chemins.
   app.addHook('onRequest', async (req) => {
     const address = savedAddress()
-    if (address?.closeDirect && req.headers.host !== address.domain && !/^\/(agent|internal|health|hooks)\b/.test(req.url))
+    const origin = { url: req.url, host: req.headers.host, remote: req.socket.remoteAddress }
+    if (address?.closeDirect && isDirectAccess(origin, address.domain))
       throw new HttpError(403, `Ouvrez https://${address.domain}`)
   })
   app.addHook('onSend', async (_req, reply) => {

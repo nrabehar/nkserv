@@ -3,6 +3,8 @@ import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, rm, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { Readable } from 'node:stream'
+import { publicFetch } from '../../shared/public-fetch.ts'
+import { agentConfig } from '../config.ts'
 import { execInContainer } from '../docker/exec.ts'
 import { findContainer } from './containers.ts'
 import { backupPath } from './names.ts'
@@ -98,13 +100,18 @@ export async function restoreBackup(params: Target) {
 export async function uploadBackup(params: { backupId: string; url: string }) {
   const file = backupPath(params.backupId)
   const { size } = await stat(file)
-  const response = await fetch(params.url, {
-    method: 'PUT',
-    redirect: 'manual',
-    headers: { 'content-length': String(size) },
-    body: Readable.toWeb(createReadStream(file)) as ReadableStream,
-    duplex: 'half',
-  } as RequestInit)
+  const headers = { 'content-length': String(size) }
+  const body = createReadStream(file)
+  // L'agent est hors du filtrage des sorties : l'adresse est contrôlée ici aussi. Les essais locaux y échappent.
+  const response = agentConfig.allowPrivateGit
+    ? await fetch(params.url, {
+        method: 'PUT',
+        redirect: 'manual',
+        headers,
+        body: Readable.toWeb(body) as ReadableStream,
+        duplex: 'half',
+      } as RequestInit)
+    : await publicFetch(params.url, { method: 'PUT', headers, body })
   const answer = await response.text().catch(() => '')
   if (response.status >= 300) throw new Error(`Le stockage a répondu ${response.status} ${answer.slice(0, 200)}`)
 }

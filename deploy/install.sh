@@ -57,7 +57,7 @@ if [ $FIRST = 1 ]; then
   fi
   [[ $IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die 'adresse du serveur introuvable : relancer avec NKSERV_IP=1.2.3.4'
   for port in 80 443 3000; do
-    ! ss -ltnH "sport = :$port" | grep -q . || die "le port $port est déjà utilisé"
+    [ -z "$(ss -ltnH "sport = :$port")" ] || die "le port $port est déjà utilisé"
   done
   if [ -n "$URL$APPS$EMAIL" ]; then
     [ -n "$URL" ] && [ -n "$APPS" ] && [ -n "$EMAIL" ] || die '--url, --apps et --email vont ensemble'
