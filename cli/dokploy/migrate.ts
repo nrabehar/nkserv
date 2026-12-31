@@ -15,7 +15,7 @@ import {
   type Target,
   unique,
 } from './convert.ts'
-import { archive, dockerReady, dumps, measure, projectVolumes } from './copy.ts'
+import { archive, containerOf, dockerReady, dumps, measure, projectVolumes, redisArchive } from './copy.ts'
 
 type Any = Record<string, any>
 export type Options = { apply: boolean; data: boolean; overwrite: boolean; project?: string }
@@ -188,6 +188,11 @@ async function upload(nkserv: Writer, target: string, source: AsyncIterable<Buff
 const megabytes = (bytes: number) => `${Math.max(0.1, bytes / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`
 
 async function copyDatabase(nkserv: Writer, plan: Plan, id: string) {
+  if (plan.database!.engine === 'redis') {
+    const [volume] = (await nkserv.send('GET', `/services/${id}`)).volumes
+    console.log(`    contenu de Redis : ${megabytes(await upload(nkserv, `/volumes/${volume.id}`, await redisArchive(plan)))}`)
+    return
+  }
   for (const { label, open } of await dumps(plan)) {
     // Une base neuve peut accepter l'import un peu après le démarrage de son conteneur.
     for (let attempt = 1; ; attempt++)
@@ -299,6 +304,8 @@ async function migrateService(
 ) {
   if (plan.blocked) return
   const { projectId, environmentId, targets, present, options } = context
+  // Avant de créer quoi que ce soit : une base arrêtée n'a rien à donner.
+  if (options.data && plan.kind === 'database' && (!present || options.overwrite)) await containerOf(plan.host)
   let id: string = present?.id
   if (!present) {
     const body = { ...plan.body }
@@ -344,7 +351,7 @@ async function migrateService(
     return
   }
   // Une seconde copie effacerait ce qui a été écrit depuis dans nkserv.
-  if (present && !options.overwrite) return void (plan.kept = plan.data.length > 0 && plan.database?.engine !== 'redis')
+  if (present && !options.overwrite) return void (plan.kept = plan.data.length > 0)
   if (plan.kind === 'database') return copyDatabase(nkserv, plan, id)
   if (plan.project && !present && !plan.read) return
   const { volumes } = await nkserv.send('GET', `/services/${id}`)

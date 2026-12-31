@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import type { Me } from '@/api/types'
 import { ConfirmDialog } from '@/components/common/confirm'
 import { CreateServiceDialog } from '@/features/new-service/CreateServiceDialog'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { Loading } from '@/components/common/Loading'
 import { AppShell } from '@/components/layout/AppShell'
 import { Toaster } from '@/components/ui/sonner'
@@ -47,9 +48,11 @@ export function App() {
       {!reset && me === null && <SignedOut onDone={refresh} />}
       {!reset && me && (
         <AppShell me={me} onChange={refresh} onLogout={signOut}>
-          <Suspense fallback={<Loading />}>
-            <Page me={me} onChange={refresh} />
-          </Suspense>
+          <ErrorBoundary>
+            <Suspense fallback={<Loading />}>
+              <Page me={me} onChange={refresh} />
+            </Suspense>
+          </ErrorBoundary>
         </AppShell>
       )}
       <ConfirmDialog />

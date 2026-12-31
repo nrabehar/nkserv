@@ -47,7 +47,8 @@ export async function importRoutes(app: FastifyInstance) {
   const ownVolume = async (id: string, userId: string) => {
     const volume = await findOwned('volumes', id, userId)
     const service = await findOwned('services', volume.service_id, userId)
-    if (service.kind === 'database') badRequest('Une base se remplit par son import, pas par ses fichiers')
+    // Redis n'a pas d'export : ses fichiers sont ses données.
+    if (BACKUP_ENGINES.includes(service.config.engine)) badRequest('Une base se remplit par son import, pas par ses fichiers')
     return { volume, service }
   }
 

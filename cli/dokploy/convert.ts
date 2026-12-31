@@ -283,7 +283,6 @@ export function convertDatabase(type: DokployEngine, base: Any): Plan {
   // Sert à mesurer la place : le contenu passe par un export, jamais par les fichiers de la base.
   if (main) plan.data = [{ volume: 'data', source: { type: 'volume', from: main.volumeName } }]
   plan.notes.push(`${base.dockerImage} devient ${engine} ${version}`)
-  if (engine === 'redis') plan.notes.push('contenu de Redis non copié')
   if (base.externalPort) plan.notes.push(`port externe ${base.externalPort} non repris : la base n’est joignable que du projet`)
   if (String(base.env ?? '').trim()) plan.notes.push('variables propres à la base non reprises')
   return plan

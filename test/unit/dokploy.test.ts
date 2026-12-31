@@ -1,6 +1,10 @@
 import './env.ts'
 import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { checkRdb } from '../../cli/dokploy/copy.ts'
 import {
   closestVersion,
   convertApplication,
@@ -266,4 +270,21 @@ test('une base garde sa version, ou prend la suivante', () => {
   assert.equal(closestVersion('mysql', 'mysql:8'), '8.4')
   assert.equal(closestVersion('mariadb', 'mariadb:10.6'), '10.11')
   assert.equal(closestVersion('mongodb', 'mongo:latest'), '8')
+})
+
+test('un export Redis perd le marqueur de fin, et un refus est reconnu', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'nkserv-rdb-'))
+  const path = join(folder, 'x.rdb')
+  const rdb = Buffer.concat([Buffer.from('REDIS0012'), Buffer.alloc(60, 200)])
+  try {
+    for (const end of ['', '0123456789abcdef0123456789abcdef01234567']) {
+      writeFileSync(path, Buffer.concat([rdb, Buffer.from(end)]))
+      await checkRdb(path)
+      assert.deepEqual(readFileSync(path), rdb)
+    }
+    writeFileSync(path, 'NOAUTH Authentication required.')
+    await assert.rejects(checkRdb(path), /refusé/)
+  } finally {
+    rmSync(folder, { recursive: true })
+  }
 })

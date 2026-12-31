@@ -47,7 +47,7 @@ par client avec ses quotas, puis lancer la commande avec son jeton et `--projet`
 | Projets, environnements et leurs variables      | Oui                                                                               |
 | Applications Git et image Docker                | Oui ; un dépôt privé demande de reconnecter GitHub ou GitLab                      |
 | PostgreSQL, MySQL, MariaDB, MongoDB             | Oui, avec leurs données                                                           |
-| Redis                                           | Recréé vide                                                                       |
+| Redis                                           | Oui, avec son contenu                                                             |
 | Compose écrit dans Dokploy                      | Oui, avec ses volumes                                                             |
 | Domaines                                        | Oui ; le certificat est redemandé                                                 |
 | Compose tiré d'un dépôt Git                     | Oui, avec ses volumes ; un dépôt privé demande d'abord de connecter le compte Git |
