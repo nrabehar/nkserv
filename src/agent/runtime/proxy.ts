@@ -1,8 +1,15 @@
+import { createHash } from 'node:crypto'
 import { dockerApi, ignoreMissing, withQuery } from '../docker/client.ts'
 
 export const PROXY_CONTAINER = 'nkserv-traefik'
 const EDGE_NETWORK = 'nkserv-edge'
+const IMAGE = 'traefik:v3'
+const CONFIG_LABEL = 'nkserv.config'
 
+/**
+ * Garde le proxy en marche si rien n'a changé : le recréer couperait tous les sites, et il perdrait
+ * ses routes jusqu'au retour de la plateforme.
+ */
 export async function ensureProxy(options: {
   endpoint: string
   token: string
@@ -13,11 +20,9 @@ export async function ensureProxy(options: {
   await dockerApi('POST', '/networks/create', { Name: EDGE_NETWORK, Driver: 'bridge' }).catch((error) => {
     if (error.status !== 409) throw error
   })
-  await dockerApi('DELETE', `/containers/${PROXY_CONTAINER}?force=1`).catch(ignoreMissing)
   const bind = options.publicBind ? '' : '127.0.0.1'
-  await dockerApi('POST', `/containers/create?name=${PROXY_CONTAINER}`, {
-    Image: 'traefik:v3',
-    Labels: { 'nkserv.system': '1' },
+  const config = {
+    Image: IMAGE,
     Cmd: [
       '--entrypoints.web.address=:80',
       '--entrypoints.websecure.address=:443',
@@ -56,11 +61,31 @@ export async function ensureProxy(options: {
         ...(options.acmeEmail ? { '443/tcp': [{ HostIp: bind, HostPort: '443' }] } : {}),
       },
     },
-  })
+  }
+  const fingerprint = createHash('sha256').update(JSON.stringify(config)).digest('hex')
+  const kept = await isCurrent(fingerprint)
+  if (!kept) {
+    await dockerApi('DELETE', `/containers/${PROXY_CONTAINER}?force=1`).catch(ignoreMissing)
+    await dockerApi('POST', `/containers/create?name=${PROXY_CONTAINER}`, {
+      ...config,
+      Labels: { 'nkserv.system': '1', [CONFIG_LABEL]: fingerprint },
+    })
+  }
   // Rejoindre les réseaux des projets déjà en service avant de reprendre le trafic.
   for (const network of await dockerApi<any[]>('GET', withQuery('/networks', { filters: { label: ['nkserv.project'] } })))
     await attachProxy(network.Name)
-  await dockerApi('POST', `/containers/${PROXY_CONTAINER}/start`)
+  if (!kept) await dockerApi('POST', `/containers/${PROXY_CONTAINER}/start`)
+}
+
+/** Le proxy tourne déjà avec cette configuration et l'image présente sur le serveur. */
+async function isCurrent(fingerprint: string): Promise<boolean> {
+  try {
+    const container = await dockerApi('GET', `/containers/${PROXY_CONTAINER}/json`)
+    if (!container.State.Running || container.Config.Labels?.[CONFIG_LABEL] !== fingerprint) return false
+    return container.Image === (await dockerApi('GET', `/images/${IMAGE}/json`)).Id
+  } catch {
+    return false
+  }
 }
 
 /**

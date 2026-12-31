@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { type ChildProcess, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import http from 'node:http'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { ApiClient } from './api-client.ts'
@@ -7,6 +8,7 @@ import { ADMIN, BASE_URL, DEMO, PROXY_PORT, RUN_ID, passwords, serverEnv } from 
 import { GitServer } from './git-server.ts'
 import { waitFor } from './wait.ts'
 
+const PROGRAMS = { platform: 'src/platform/main.ts', agent: 'src/agent/main.ts' }
 const FINISHED = ['live', 'replaced', 'failed', 'canceled']
 const PENDING = ['queued', 'building', 'deploying']
 
@@ -19,17 +21,16 @@ export class Stack {
   projectId = ''
   /** Limites de l'offre, avant tout ajustement. */
   limits: any
-  private readonly processes: ChildProcess[] = []
+  private readonly processes = new Map<keyof typeof PROGRAMS, ChildProcess>()
   private baseOverrides: object = {}
 
   async start() {
     this.git.start()
-    this.launch('src/platform/main.ts')
-    await waitFor('plateforme', async () => (await fetch(`${BASE_URL}/health`)).ok, 45_000)
-    this.launch('src/agent/main.ts')
+    await this.launch('platform')
+    await this.launch('agent')
     await this.admin.expect('POST', '/api/login', { email: ADMIN, password: passwords[ADMIN] })
     await this.demo.expect('POST', '/api/login', { email: DEMO, password: passwords[DEMO] })
-    await waitFor('agent', async () => (await this.admin.expect('GET', '/api/admin')).servers.some((s: any) => s.online))
+    await this.waitForAgent()
     this.demoId = (await this.demo.expect('GET', '/api/me')).id
     // Une exécution interrompue peut avoir laissé le compte suspendu.
     await this.admin.expect('PATCH', `/api/admin/users/${this.demoId}`, {
@@ -43,7 +44,7 @@ export class Stack {
   }
 
   async stop() {
-    for (const child of this.processes) child.kill()
+    for (const child of this.processes.values()) child.kill()
     await sleep(300)
     this.git.stop()
   }
@@ -138,8 +139,27 @@ export class Stack {
     })
   }
 
-  private launch(file: string) {
-    this.processes.push(spawn(process.execPath, [file], { env: serverEnv, stdio: ['ignore', 'inherit', 'inherit'] }))
+  async launch(name: keyof typeof PROGRAMS) {
+    this.processes.set(
+      name,
+      spawn(process.execPath, [PROGRAMS[name]], { env: serverEnv, stdio: ['ignore', 'inherit', 'inherit'] }),
+    )
+    if (name === 'platform') await waitFor('plateforme', async () => (await fetch(`${BASE_URL}/health`)).ok, 45_000)
+  }
+
+  /** Coupure brutale, comme une panne : le programme n'a pas le temps de ranger. */
+  async crash(name: keyof typeof PROGRAMS) {
+    const child = this.processes.get(name)!
+    const exited = once(child, 'exit')
+    child.kill('SIGKILL')
+    await exited
+  }
+
+  waitForAgent(online = true) {
+    return waitFor(
+      'agent',
+      async () => (await this.admin.expect('GET', '/api/admin')).servers.some((s: any) => s.online) === online,
+    )
   }
 
   /** Repart d'un compte propre, même après un test interrompu. */

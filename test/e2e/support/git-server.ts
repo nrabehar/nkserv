@@ -23,7 +23,8 @@ export class GitServer {
 
   start() {
     this.git('init', '-q', '-b', 'main')
-    this.server.listen(GIT_PORT, '127.0.0.1')
+    // Sous Linux, les conteneurs passent par l'interface docker0 : NKSERV_HOST=0.0.0.0 les laisse entrer.
+    this.server.listen(GIT_PORT, process.env.NKSERV_HOST ?? '127.0.0.1')
   }
 
   stop() {
