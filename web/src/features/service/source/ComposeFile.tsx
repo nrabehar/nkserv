@@ -50,7 +50,7 @@ function FollowedFile({ service }: Pick<Props, 'service'>) {
       <TextInput
         label="Fichier dans le dépôt"
         name="composePath"
-        className="font-mono"
+        className="[&_input]:font-mono"
         defaultValue={service.config.composePath || 'compose.yml'}
         required
       />

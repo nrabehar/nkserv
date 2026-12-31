@@ -61,7 +61,7 @@ export function FilesTab({ service }: TabProps) {
         name="path"
         required
         maxLength={100}
-        className="font-mono"
+        className="[&_input]:font-mono"
         placeholder="/etc/nginx/conf.d/default.conf"
         defaultValue={current?.path}
       />
