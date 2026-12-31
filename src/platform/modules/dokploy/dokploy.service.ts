@@ -256,6 +256,10 @@ async function raiseLimits(userId: string, projects: ProjectPlan[]) {
     // Les données, autant pour leurs sauvegardes, et une image par application.
     diskMb: sum(disk) * 2 + services.length * 4096,
     imageMb: 8192,
+    // Dokploy ne limitait pas les constructions : ce qui s'y construisait doit pouvoir l'être ici.
+    sourceMb: 1024,
+    buildMemoryMb: 2048,
+    buildTimeoutSec: 1800,
     queuedDeployments: 10,
   }
   const overrides = { ...user.limit_overrides }

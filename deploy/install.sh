@@ -159,9 +159,9 @@ if [ $FIRST = 0 ]; then
   bash "$APP.new/deploy/backup.sh"
 fi
 (cd "$APP.new" && node --env-file="$ETC/platform.env" scripts/migrate.ts)
-if [ $FIRST = 1 ]; then
-  (cd "$APP.new" && NKSERV_AGENT_TOKEN=$AGENT_TOKEN node --env-file="$ETC/platform.env" scripts/init.ts)
-fi
+# À chaque fois, et sans effet une fois le compte créé : une première installation coupée se termine en la relançant.
+value() { sed -n "s/^$2=//p" "$ETC/$1.env"; }
+NEW=$(cd "$APP.new" && NKSERV_AGENT_TOKEN=$(value agent NKSERV_AGENT_TOKEN) node --env-file="$ETC/platform.env" scripts/init.ts)
 
 echo 'Démarrage…'
 rm -rf "$APP.old" "$APP.failed"
@@ -207,14 +207,15 @@ fi
 
 echo
 echo 'nkserv est en service.'
-if [ $FIRST = 1 ]; then
+if [ -n "$NEW" ]; then
+  PORT=$(value platform NKSERV_PORT) SETUP_CODE=$(value platform NKSERV_SETUP_CODE)
   echo
   echo 'Ouvrez ce lien pour créer votre compte :'
-  if [ $ACME = 1 ]; then echo "  $URL/?code=$SETUP_CODE"; else echo "  http://$IP:$PORT/?code=$SETUP_CODE"; fi
+  echo "  $(value platform NKSERV_PUBLIC_URL)/?code=$SETUP_CODE"
   echo
-  if [ $BESIDE = 1 ]; then
+  if [ "$PORT" = 3080 ]; then
     echo "Dokploy tourne toujours. Pour le reprendre : Administration, puis Dokploy."
-    echo "Si un pare-feu protège ce serveur, ouvrez-y les ports $PORT et $PROXY_PORT."
+    echo "Si un pare-feu protège ce serveur, ouvrez-y les ports $PORT et 8880."
     echo
   fi
   echo "Copiez aussi $ETC/platform.env hors du serveur : sa clé chiffre les données."
