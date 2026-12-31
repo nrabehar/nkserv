@@ -7,7 +7,7 @@ import { createBuildLog } from './build-log.ts'
 import { exportImage, IMAGE_PATH } from './image-export.ts'
 import { fetchSource, SOURCE_DIR } from './source.ts'
 import { dockerConfig } from '../runtime/registry.ts'
-import { BUILDKIT_CONFIG, GENERATED_DOCKERFILES } from './templates.ts'
+import { BUILDKIT_CONFIG, GENERATED_DOCKERFILES, nodeMode, PYTHON_FILES } from './templates.ts'
 
 const HOME = '/home/user'
 type Log = (line: string) => void
@@ -166,9 +166,11 @@ async function detectMode(
   // PHP avant Node : un projet Laravel a les deux fichiers.
   if ((await exists('composer.json')) || (await exists('index.php'))) return 'php'
   if (await exists('go.mod')) return 'go'
-  if (await exists('package.json')) return 'node'
+  // Python avant Node : un projet Django a souvent un package.json pour ses styles.
+  for (const file of PYTHON_FILES) if (await exists(file)) return 'python'
+  if (await exists('package.json')) return nodeMode((await container.read(['cat', `${context}/package.json`])).out)
   if (await exists('index.html')) return 'static'
   throw new Error(
-    'Type d’application non reconnu : ajouter un Dockerfile, un composer.json, un go.mod, un package.json ou un index.html',
+    'Type d’application non reconnu : ajouter un Dockerfile, un package.json, un requirements.txt, un composer.json, un go.mod ou un index.html',
   )
 }

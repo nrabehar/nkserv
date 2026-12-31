@@ -35,6 +35,19 @@ npm run reset-access -- adresse@exemple.org
 
 ## Variables et builds
 
+Sans Dockerfile, le mode Automatique reconnaît l'application :
+
+| Fichier trouvé                                                                         | Construction                                                                |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `composer.json`, `index.php`                                                           | PHP 8.4 et Apache                                                           |
+| `go.mod`                                                                               | Go, binaire seul dans l'image                                               |
+| `requirements.txt`, `uv.lock`, `poetry.lock`, `Pipfile`, `pyproject.toml`, `manage.py` | Python 3.13 : la ligne `web:` du `Procfile`, sinon Django, FastAPI ou Flask |
+| `package.json` avec un script `start`                                                  | Node 24, avec npm, pnpm, yarn ou bun selon le fichier de verrouillage       |
+| `package.json` avec un script `build` sans `start`                                     | Site construit (Vite, Astro…) puis servi par Nginx                          |
+| `index.html`                                                                           | Site statique                                                               |
+
+L'application doit écouter sur le port donné par la variable `PORT`.
+
 Les variables d'un service Git sont aussi transmises à son build. Le modèle Node les lit sans les laisser dans l'image.
 Un Dockerfile du dépôt les demande avec `ARG NOM`, et la valeur reste alors dans l'historique de l'image.
 
