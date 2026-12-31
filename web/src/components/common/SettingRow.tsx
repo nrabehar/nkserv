@@ -3,7 +3,7 @@ import { DialogButton } from './DialogButton.tsx'
 
 /** Une liste de réglages : une ligne par sujet, le détail à la demande. */
 export function SettingList({ children }: { children: ReactNode }) {
-  return <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">{children}</ul>
+  return <ul className="app-sheet divide-y overflow-hidden">{children}</ul>
 }
 
 type Props = { title: string; summary?: ReactNode; action?: string; wide?: boolean; children: ReactNode }
@@ -21,7 +21,7 @@ export function SettingRow({ title, summary, action = 'Modifier', wide, children
 
 export function Row({ title, summary, children }: { title: string; summary?: ReactNode; children: ReactNode }) {
   return (
-    <li className="bg-card ring-foreground/10 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl px-4 py-3 ring-1">
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3.5">
       <div className="min-w-0">
         <p className="text-sm font-medium">{title}</p>
         {summary && <p className="text-muted-foreground truncate text-xs">{summary}</p>}

@@ -77,7 +77,7 @@ export function parseServiceInput(
   else if (kind === 'git')
     result = {
       url: url === undefined ? undefined : parseRepositoryUrl(url),
-      branch: parseGitRef(body.branch ?? current.branch ?? 'main'),
+      branch: branchOf(body, current),
       root: parseRelativePath(body.root ?? current.root ?? '.', 'Dossier'),
       mode: parseChoice(body.mode ?? current.mode ?? 'auto', 'Mode', ['auto', 'dockerfile', 'static']),
       dockerfile: parseRelativePath(body.dockerfile ?? current.dockerfile ?? 'Dockerfile', 'Dockerfile'),
@@ -99,9 +99,7 @@ export function parseServiceInput(
       healthPath: web.healthPath,
       // Sans fichier suivi, le dépôt ne sert qu'aux services qui ont « build: ».
       ...(followed(body, current) ??
-        (units.some((u) => u.build)
-          ? { url: parseRepositoryUrl(url), branch: parseGitRef(body.branch ?? current.branch ?? 'main') }
-          : {})),
+        (units.some((u) => u.build) ? { url: parseRepositoryUrl(url), branch: branchOf(body, current) } : {})),
     }
     volumes = [...new Set(units.flatMap((u) => u.volumes.map((v) => v.name)))].map((name) => ({
       name,
@@ -122,6 +120,14 @@ function parseEngine(body: any): { engine: Engine; version: string } {
   return { engine, version: parseChoice(String(body.version ?? versions[0]), 'Version', versions) }
 }
 
+/** La branche enregistrée ne vaut que pour son dépôt : une autre adresse repart de « main ». */
+const branchOf = (body: any, current: ServiceConfig) =>
+  parseGitRef(
+    body.branch ??
+      (body.url === undefined || !current.url || parseRepositoryUrl(body.url) === current.url ? current.branch : undefined) ??
+      'main',
+  )
+
 const volumeSize = (value: unknown) => parseInteger(value ?? 1024, 'Taille du volume (Mo)', 16, 10485760)
 
 /** Dépôt où le fichier Compose est suivi. Un `composePath` vide revient au fichier saisi. */
@@ -133,7 +139,7 @@ function followed(
   if (!path) return undefined
   return {
     url: parseRepositoryUrl(body.url ?? current.url),
-    branch: parseGitRef(body.branch ?? current.branch ?? 'main'),
+    branch: branchOf(body, current),
     composePath: parseRelativePath(path, 'Fichier Compose'),
     volumeSizeMb: volumeSize(body.volumeSizeMb ?? current.volumeSizeMb),
   }

@@ -41,6 +41,8 @@ type Props<T> = {
 }
 
 const SIZES = [10, 25, 50, 100]
+/** En dessous, tout se voit d'un coup : ni recherche, ni filtres. */
+const FEW = 5
 
 /** Toute liste se cherche, se filtre, se trie et se feuillette de la même façon. */
 export function ListView<T>({
@@ -79,6 +81,8 @@ export function ListView<T>({
   const current = Math.min(page, pages - 1)
   const shown = sorted.slice(current * size, (current + 1) * size)
 
+  const few =
+    items.length <= FEW && !query && !Object.values(chosen).some(Boolean) && !filters.some((entry) => entry.defaultValue)
   const restart = () => {
     setPage(0)
     setQuery('')
@@ -116,7 +120,7 @@ export function ListView<T>({
               <th
                 key={entry.header}
                 aria-sort={active ? (order.down ? 'descending' : 'ascending') : undefined}
-                className={cn('text-muted-foreground h-10 px-3 text-left text-xs font-medium whitespace-nowrap', entry.className)}
+                className={cn('app-label h-10 px-4 text-left font-normal whitespace-nowrap', entry.className)}
               >
                 {entry.sort ? (
                   <button
@@ -137,9 +141,9 @@ export function ListView<T>({
       </thead>
       <tbody className="divide-y">
         {shown.map((item) => (
-          <tr key={itemKey(item)} className="hover:bg-muted/40">
+          <tr key={itemKey(item)} className="hover:bg-muted">
             {columns.map((entry) => (
-              <td key={entry.header} className={cn('px-3 py-2.5 align-middle', entry.className)}>
+              <td key={entry.header} className={cn('px-4 py-3 align-middle', entry.className)}>
                 {entry.cell(item)}
               </td>
             ))}
@@ -151,11 +155,11 @@ export function ListView<T>({
     children?.(shown)
   )
 
-  const frame = cn(!bare && 'bg-card ring-foreground/10 rounded-xl ring-1')
+  const frame = cn(!bare && 'app-sheet')
   return (
     <div className={cn('flex min-w-0 flex-col gap-3', !compact && 'flex-1')}>
-      <div className="flex flex-wrap items-center gap-2">
-        {search && (
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+        {search && !few && (
           <div className="relative min-w-48 flex-1 sm:max-w-sm">
             <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
             <Input
@@ -171,7 +175,7 @@ export function ListView<T>({
             />
           </div>
         )}
-        {filters.map((filter) => (
+        {(few ? [] : filters).map((filter) => (
           <Combo
             key={filter.label}
             aria-label={filter.label}
@@ -184,7 +188,7 @@ export function ListView<T>({
             options={[{ value: '', label: `${filter.label} : tout` }, ...filter.options]}
           />
         ))}
-        {sorts && sorts.length > 1 && (
+        {!few && sorts && sorts.length > 1 && (
           <Combo
             aria-label="Trier"
             className="w-52"
@@ -206,45 +210,47 @@ export function ListView<T>({
           <div className={cn('absolute inset-0 overflow-auto rounded-[inherit]', bare && 'p-px')}>{body}</div>
         </div>
       )}
-      <div className="text-muted-foreground flex flex-wrap items-center justify-end gap-3 text-xs">
-        <span role="status" className="mr-auto tabular-nums">
-          {found.length
-            ? `${current * size + 1} à ${current * size + shown.length} sur ${found.length}`
-            : `0 sur ${items.length}`}
-        </span>
-        <span>Par page</span>
-        <Combo
-          aria-label="Lignes par page"
-          className="w-24"
-          value={String(size)}
-          onChange={(value) => {
-            setSize(Number(value))
-            setPage(0)
-          }}
-          options={SIZES.map((value) => ({ value: String(value), label: String(value) }))}
-        />
-        <span className="tabular-nums">
-          Page {current + 1} sur {pages}
-        </span>
-        <Button
-          variant="outline"
-          size="icon-sm"
-          aria-label="Page précédente"
-          disabled={!current}
-          onClick={() => setPage(current - 1)}
-        >
-          <ChevronLeft />
-        </Button>
-        <Button
-          variant="outline"
-          size="icon-sm"
-          aria-label="Page suivante"
-          disabled={current >= pages - 1}
-          onClick={() => setPage(current + 1)}
-        >
-          <ChevronRight />
-        </Button>
-      </div>
+      {items.length > SIZES[0]! && (
+        <div className="text-muted-foreground flex flex-wrap items-center justify-end gap-3 text-xs">
+          <span role="status" className="mr-auto tabular-nums">
+            {found.length
+              ? `${current * size + 1} à ${current * size + shown.length} sur ${found.length}`
+              : `0 sur ${items.length}`}
+          </span>
+          <span>Par page</span>
+          <Combo
+            aria-label="Lignes par page"
+            className="w-24"
+            value={String(size)}
+            onChange={(value) => {
+              setSize(Number(value))
+              setPage(0)
+            }}
+            options={SIZES.map((value) => ({ value: String(value), label: String(value) }))}
+          />
+          <span className="tabular-nums">
+            Page {current + 1} sur {pages}
+          </span>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label="Page précédente"
+            disabled={!current}
+            onClick={() => setPage(current - 1)}
+          >
+            <ChevronLeft />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label="Page suivante"
+            disabled={current >= pages - 1}
+            onClick={() => setPage(current + 1)}
+          >
+            <ChevronRight />
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

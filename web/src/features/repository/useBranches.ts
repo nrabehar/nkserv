@@ -32,5 +32,6 @@ export function useBranches(url: string, token: string, connectionId = ''): Stat
     }
   }, [key, url, token, connectionId])
   // Le résultat d'une ancienne adresse ne vaut pas pour la nouvelle.
-  return key && result.key === key ? result : EMPTY
+  if (!key) return EMPTY
+  return result.key === key ? result : { ...EMPTY, loading: true }
 }

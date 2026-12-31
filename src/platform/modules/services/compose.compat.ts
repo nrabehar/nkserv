@@ -35,7 +35,7 @@ export function interpolate(text: string, variables: Record<string, string>): st
       if (operator?.endsWith('+')) return usable ? other! : ''
       if (usable) return value
       if (operator?.endsWith('-')) return other!
-      return badRequest(`Compose : variable « ${name} » absente de l’onglet Variables du service`)
+      return badRequest(`Compose : variable « ${name} » absente de l’onglet Environnement du service`)
     },
   )
 }

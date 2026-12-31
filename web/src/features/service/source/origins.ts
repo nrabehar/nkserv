@@ -26,4 +26,10 @@ export function useOrigin(service: ServiceDetail) {
   return { connections, error, reload, saved, origin, setOrigin }
 }
 
+/** Refuse un envoi parti avant que le dépôt ait donné ses branches. */
+export function requireRepository(values: Record<string, string>) {
+  if (!values.url) throw new Error('Choisissez un dépôt')
+  if (!values.branch) throw new Error('Choisissez une branche, ou attendez la fin de leur lecture')
+}
+
 export type RepositoryOrigin = ReturnType<typeof useOrigin>

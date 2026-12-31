@@ -55,7 +55,7 @@ export function ServicesView({ project, environment, reload }: ViewProps) {
       ]}
     >
       {(shown) => (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
           {shown.map((service) => (
             <ServiceCard key={service.id} service={service} />
           ))}

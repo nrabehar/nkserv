@@ -2,8 +2,8 @@ import { FolderX } from 'lucide-react'
 import type { Environment, Me, Project } from '@/api/types'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Loading } from '@/components/common/Loading'
-import { PageHeader } from '@/components/common/PageHeader'
-import { SectionSwitch } from '@/components/layout/SectionSwitch'
+import { TabBar } from '@/components/common/Tabs'
+import { href } from '@/hooks/useRoute'
 import { useResource } from '@/hooks/useResource'
 import { PROJECT_SECTIONS } from './sections.ts'
 import { DeploymentsView } from './DeploymentsView.tsx'
@@ -27,9 +27,19 @@ export function ProjectPage({ me, id, environmentId, section = '' }: Props) {
   const props = { project, environment, me, reload }
   return (
     <>
-      <PageHeader title={active.slug ? active.label : project.name} />
-      <SectionSwitch label={active.label} icon={active.icon} />
-      {active.slug === '' && <ServicesView {...props} />}
+      <h1 className="sr-only">{project.name}</h1>
+      <TabBar
+        label="Projet"
+        active={active.slug}
+        tabs={sections.map(({ slug, label }) => ({ key: slug, label, href: href('projet', project.id, environment.id, slug) }))}
+      />
+      {active.slug === '' && (
+        <div className="border-border bg-muted flex flex-1 flex-col rounded-xl border p-1.5 sm:p-2.5">
+          <div className="bg-background flex flex-1 flex-col rounded-lg p-4 sm:p-6">
+            <ServicesView {...props} />
+          </div>
+        </div>
+      )}
       {active.slug === 'variables' && <VariablesView key={environment.id} {...props} />}
       {active.slug === 'deploiements' && <DeploymentsView {...props} />}
       {active.slug === 'reglages' && <SettingsView {...props} />}

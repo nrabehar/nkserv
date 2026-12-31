@@ -72,8 +72,8 @@ export function GithubConnect({ returnTo, more }: { returnTo?: string; more?: bo
   if (!data.canCreate)
     return (
       <p className="text-muted-foreground text-sm">
-        L’administrateur de la plateforme doit d’abord connecter GitHub une fois. En attendant, « Autre dépôt » accepte une
-        adresse.
+        L’administrateur de la plateforme doit d’abord connecter GitHub une fois. En attendant, « Adresse Git publique » accepte
+        une adresse.
       </p>
     )
   return (

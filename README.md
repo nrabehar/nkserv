@@ -59,17 +59,17 @@ Un Dockerfile du dépôt les demande avec `ARG NOM`, et la valeur reste alors da
   modifie les variables et ouvre un terminal. Le lecteur voit l'état et les journaux, sans les secrets. Les ressources
   restent comptées au propriétaire.
 - **Compose** : écrit dans l’interface, ou suivi dans un dépôt et relu à chaque déploiement avec les fichiers qu’il monte.
-  Les `${NOM}` viennent de l’onglet Variables. `build:` construit les images. Les options sans effet ici (réseaux, noms de
+  Les `${NOM}` viennent de l’onglet Environnement. `build:` construit les images. Les options sans effet ici (réseaux, noms de
   conteneurs, étiquettes…) sont citées dans le journal ; celles qui donnent accès au serveur sont refusées.
-- **Automatisation** : commande avant chaque déploiement, tâches planifiées (heures en temps universel), aperçu par
+- **Tâches planifiées** : commande avant chaque déploiement, tâches planifiées (heures en temps universel), aperçu par
   demande de fusion.
-- **GitHub** : sur la page Intégrations, l'administrateur crée l'application GitHub en un clic, sans recopier de clé. Chaque utilisateur clique ensuite sur « Connecter GitHub » et choisit ses dépôts. Le déploiement à chaque push demande que la plateforme soit accessible depuis Internet.
+- **GitHub** : « Connecter GitHub », dans la source d'un service, suffit. La première fois, un administrateur valide la création de l'application GitHub de la plateforme, sans recopier de clé. Ensuite, chacun choisit son compte, son dépôt et sa branche dans des listes. Le déploiement à chaque push demande que la plateforme soit accessible depuis Internet.
 - **GitLab** : la page Intégrations enregistre un jeton, puis les dépôts se choisissent dans une liste.
 - **Alertes et sauvegardes** : e-mail ou webhook (Slack, Discord, Teams, Google Chat, Telegram, ntfy…) ; copie des sauvegardes vers un stockage compatible S3.
 - **Bases de données** : PostgreSQL, MySQL, MariaDB, MongoDB et Redis, en plusieurs versions choisies à la création.
 - **Copies** : « Dupliquer » recrée un service ou un projet, à l’arrêt et avec des volumes vides.
-- **Fichiers** : l’onglet Fichiers pose des fichiers de configuration dans le conteneur, sans reconstruire l’image.
-- **Volumes** : l’onglet Données sauvegarde et restaure chaque volume. La restauration arrête le service, remplace
+- **Fichiers** : la partie Fichiers de l’onglet Général pose des fichiers de configuration dans le conteneur, sans reconstruire l’image.
+- **Volumes** : la partie Volumes et sauvegardes sauvegarde et restaure chaque volume. La restauration arrête le service, remplace
   le contenu du volume puis le redémarre.
 - **Création** : un service se crée avec son nom et son type ; la source se règle ensuite dans le service.
 - **Domaines** : aucun n’est créé d’office. Un service est en ligne quand vous en ajoutez un, saisi ou généré
@@ -78,7 +78,7 @@ Un Dockerfile du dépôt les demande avec `ARG NOM`, et la valeur reste alors da
 - **Registres privés** : la page Intégrations enregistre les identifiants utilisés pour télécharger les images.
 - **Conseils de ressources** : l’aperçu d’un service propose une taille d’après la consommation mesurée. Il faut une
   journée de mesures pour proposer de réduire.
-- **Import** : l’onglet Données d’une base la remplit depuis l’adresse d’une base existante ou depuis un fichier
+- **Import** : la partie Volumes et sauvegardes d’une base la remplit depuis l’adresse d’une base existante ou depuis un fichier
   d’export. Les tables de même nom sont remplacées, après une sauvegarde automatique.
 - **Invitations** : l’administrateur crée un compte et transmet un lien valable 3 jours. Avec l’e-mail réglé,
   « Mot de passe oublié » envoie un lien valable 1 heure.
@@ -170,3 +170,7 @@ curl -fsSL https://raw.githubusercontent.com/nrabehar/nkserv/main/deploy/get.sh 
 Puis ouvrir le lien affiché, créer le compte, et régler le domaine dans Administration.
 
 Voir [docs/production.md](docs/production.md).
+
+## Origine de l'interface
+
+La disposition et les couleurs des écrans suivent Dokploy v0.32 (Apache 2.0) ; voir [NOTICE](NOTICE). nkserv n'est pas affilié à Dokploy.

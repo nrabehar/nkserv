@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { KIND_ICONS } from '@/features/project/ServiceCard'
 import { navigate } from '@/hooks/useRoute'
 import { runAction } from '@/lib/feedback'
 import { KIND_LABELS } from '@/lib/labels'
@@ -41,6 +42,7 @@ export function ServiceHeader({ service, reload }: Props) {
   return (
     <div>
       <PageHeader
+        icon={KIND_ICONS[service.kind]}
         title={service.name}
         description={
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

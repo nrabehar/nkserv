@@ -9,8 +9,9 @@ import { SettingsForm, toChanges } from '../SettingsForm.tsx'
 import type { TabProps } from '../ServicePage.tsx'
 import { Loading } from '@/components/common/Loading'
 import { canPick, GitFields } from './GitFields.tsx'
-import { type Origin, useOrigin } from './origins.ts'
-import { OriginTabs } from './OriginTabs.tsx'
+import { requireRepository, useOrigin } from './origins.ts'
+import { KindTabs, ProviderSelect } from './OriginTabs.tsx'
+import { SourceSummary } from './SourceSummary.tsx'
 import { VolumeFields } from './VolumeFields.tsx'
 
 /** Une application vient d'un dépôt ou d'une image. */
@@ -18,10 +19,7 @@ export function AppSource({ service, save }: Pick<TabProps, 'service' | 'save'>)
   const { config } = service
   const repository = useOrigin(service)
   const [fromImage, setFromImage] = useState(service.kind === 'image')
-  const choose = (value: string) => {
-    setFromImage(value === 'image')
-    if (value !== 'image') repository.setOrigin(value as Origin)
-  }
+  const [editing, setEditing] = useState(!service.configured)
   const [image, setImage] = useState(config.image ?? '')
   const [port, setPort] = useState(String(config.port ?? (service.kind === 'git' ? 3000 : 80)))
   const [volume, setVolume] = useState('')
@@ -34,18 +32,23 @@ export function AppSource({ service, save }: Pick<TabProps, 'service' | 'save'>)
     setVolume(preset.volume)
   }
   if (!repository.connections) return <Loading error={repository.error} onRetry={repository.reload} />
+  if (!editing) return <SourceSummary service={service} origin={repository.origin} onChange={() => setEditing(true)} />
   return (
     <SettingsForm
-      title="Source"
-      description="Ce qui sera déployé."
-      header={<OriginTabs image value={fromImage ? 'image' : repository.origin} onChange={choose} />}
+      header={
+        <>
+          <KindTabs value={fromImage ? 'image' : 'git'} onChange={(kind) => setFromImage(kind === 'image')} />
+          {!fromImage && <ProviderSelect repository={repository} />}
+        </>
+      }
+      onCancel={service.configured ? () => setEditing(false) : undefined}
       ready={fromImage || canPick(repository)}
       deployable={!service.deployments.length}
       onSubmit={async (values, deploy) => {
-        if (!fromImage && !values.url) throw new Error('Choisissez un dépôt')
+        if (!fromImage) requireRepository(values)
         const { volume: path, volumeSizeMb, ...rest } = values
         const preset = IMAGE_PRESETS.find((entry) => entry.image === rest.image)
-        return save(
+        await save(
           {
             ...toChanges(rest),
             kind: fromImage ? 'image' : 'git',
@@ -55,6 +58,7 @@ export function AppSource({ service, save }: Pick<TabProps, 'service' | 'save'>)
           },
           deploy,
         )
+        setEditing(false)
       }}
     >
       {!fromImage ? (

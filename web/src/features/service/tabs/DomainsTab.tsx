@@ -34,7 +34,7 @@ export function DomainsTab({ service, reload }: TabProps) {
           title: "Ce service n'a pas d'adresse publique",
           description: service.configured
             ? undefined
-            : "Enregistrez d'abord la source dans « Général » : le domaine doit mener à un conteneur connu.",
+            : "Enregistrez d'abord la source, plus haut : le domaine doit mener à un conteneur connu.",
         }}
         actions={<AddDomainButton service={service} reload={reload} />}
         filters={[

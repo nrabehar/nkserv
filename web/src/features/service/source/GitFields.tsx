@@ -63,7 +63,7 @@ function RepositoryAddress({ service }: Pick<Props, 'service'>) {
         />
         <PasteButton onPaste={change} />
       </div>
-      <BranchInput {...found} value={branch || found.defaultBranch || 'main'} onChange={setBranch} />
+      <BranchInput {...found} value={branch || found.defaultBranch || (found.loading ? '' : 'main')} onChange={setBranch} />
       <details>
         <summary className="cursor-pointer text-sm">Dépôt privé</summary>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 pt-3">

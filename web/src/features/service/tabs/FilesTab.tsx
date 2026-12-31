@@ -72,6 +72,7 @@ export function FilesTab({ service }: TabProps) {
 
   return (
     <ListView
+      compact
       items={files}
       itemKey={(file) => `${file.unit ?? ''}:${file.path}`}
       search={(file) => `${file.path} ${file.unit ?? ''}`}

@@ -27,6 +27,7 @@ const SchedulesPage = lazy(() => import('@/features/schedules/SchedulesPage').th
 const AccountPage = lazy(() => import('@/features/account/AccountPage').then((m) => ({ default: m.AccountPage })))
 const CataloguePage = lazy(() => import('@/features/catalogue/CataloguePage').then((m) => ({ default: m.CataloguePage })))
 const DeploymentsPage = lazy(() => import('@/features/deployments/DeploymentsPage').then((m) => ({ default: m.DeploymentsPage })))
+const ServicesPage = lazy(() => import('@/features/services/ServicesPage').then((m) => ({ default: m.ServicesPage })))
 const DomainsPage = lazy(() => import('@/features/domains/DomainsPage').then((m) => ({ default: m.DomainsPage })))
 const IntegrationsPage = lazy(() =>
   import('@/features/integrations/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })),
@@ -68,6 +69,7 @@ function Page({ me, onChange }: { me: Me; onChange: () => void }) {
   const { page, params } = useRoute()
   const [first, second, third] = params
   if (page === 'service' && first) return <ServicePage key={first} id={first} tab={second} item={third} />
+  if (page === 'services') return <ServicesPage />
   if (page === 'deploiements') return <DeploymentsPage />
   if (page === 'surveillance') return <MonitoringPage me={me} />
   if (page === 'conteneurs') return <ContainersPage me={me} />

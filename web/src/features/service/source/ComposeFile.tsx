@@ -10,8 +10,8 @@ import { randomSecret } from '@/lib/suggest'
 import { SettingsForm, toChanges } from '../SettingsForm.tsx'
 import type { TabProps } from '../ServicePage.tsx'
 import { canPick, GitFields } from './GitFields.tsx'
-import { type Origin, type RepositoryOrigin, useOrigin } from './origins.ts'
-import { OriginTabs } from './OriginTabs.tsx'
+import { requireRepository, type RepositoryOrigin, useOrigin } from './origins.ts'
+import { ProviderSelect } from './OriginTabs.tsx'
 
 type Props = Pick<TabProps, 'service' | 'save' | 'reload'>
 const usesRepository = (compose: string) => /^\s+build\s*:/m.test(compose)
@@ -23,7 +23,7 @@ export function ComposeFile({ service, save, reload }: Props) {
   const [followed, setFollowed] = useState(!!service.config.composePath)
   const repository = useOrigin(service)
   const submit = async (values: FormValues, deploy: boolean) => {
-    if (followed && !values.url) throw new Error('Choisissez un dépôt')
+    if (followed) requireRepository(values)
     // Un déploiement relit le dépôt de toute façon.
     if (deploy) return save({ ...toChanges(values), ...(followed ? {} : { composePath: '' }) }, true)
     await save({ ...toChanges(values), ...(followed ? {} : { composePath: '' }) })
@@ -49,7 +49,7 @@ export function ComposeFile({ service, save, reload }: Props) {
             checked={followed}
             onCheckedChange={setFollowed}
           />
-          {followed && <OriginTabs value={repository.origin} onChange={(value) => repository.setOrigin(value as Origin)} />}
+          {followed && <ProviderSelect repository={repository} />}
         </>
       }
     >
@@ -111,12 +111,12 @@ function WrittenFile({ service, repository }: Pick<Props, 'service'> & { reposit
         value={text}
         onChange={(event) => write(event.target.value)}
         className="min-h-72"
-        hint="Les « ${NOM} » prennent leur valeur dans l’onglet Variables. Les options qui donnent accès au serveur sont refusées."
+        hint="Les « ${NOM} » prennent leur valeur dans l’onglet Environnement. Les options qui donnent accès au serveur sont refusées."
         required
       />
       {usesRepository(text) && (
         <>
-          <OriginTabs value={repository.origin} onChange={(value) => repository.setOrigin(value as Origin)} />
+          <ProviderSelect repository={repository} />
           {canPick(repository) ? (
             <GitFields service={service} repository={repository} compose />
           ) : (

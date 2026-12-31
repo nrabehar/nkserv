@@ -6,7 +6,7 @@ const KEY = 'nkserv:theme'
 const media = window.matchMedia('(prefers-color-scheme: dark)')
 const listeners = new Set<() => void>()
 
-const readTheme = (): Theme => (localStorage.getItem(KEY) as Theme | null) ?? 'system'
+const readTheme = (): Theme => (localStorage.getItem(KEY) as Theme | null) ?? 'dark'
 const applyTheme = () => {
   const theme = readTheme()
   document.documentElement.classList.toggle('dark', theme === 'dark' || (theme === 'system' && media.matches))

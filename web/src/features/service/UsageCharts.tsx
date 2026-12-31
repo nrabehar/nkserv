@@ -34,7 +34,7 @@ export function UsageCharts({ service }: { service: ServiceDetail }) {
         <CardDescription>
           <h2>{title}</h2>
         </CardDescription>
-        <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
+        <CardTitle className="text-foreground text-xl font-semibold tabular-nums">{value}</CardTitle>
         <CardDescription className="text-xs">{note}</CardDescription>
       </CardHeader>
       <CardContent>

@@ -196,7 +196,9 @@ export function readCompose(text: unknown, defaults: ComposeOptions): { units: C
       const parts = typeof value === 'string' ? value.split(':') : []
       if (parts.length === 2 && /^\.\.?(\/|$)/.test(parts[0]!)) {
         if (!defaults.repository)
-          badRequest(`Compose : « ${parts[0]!.slice(0, 80)} » n’existe pas ici, ajouter ce fichier dans l’onglet Fichiers`)
+          badRequest(
+            `Compose : « ${parts[0]!.slice(0, 80)} » n’existe pas ici, ajouter ce fichier sous « Fichiers » dans l’onglet Général`,
+          )
         binds.push({ from: parts[0]!, path: parseFilePath(parts[1]!.replace(/\/+$/, '')) })
         return []
       }
@@ -212,7 +214,8 @@ export function readCompose(text: unknown, defaults: ComposeOptions): { units: C
         only(rest, ['uid', 'gid', 'mode'], `${name}.${kind}`)
         const path = String(target ?? source)
         const from = sharedFile(root[kind], String(source), kind)
-        if (!defaults.repository) badRequest(`Compose : « ${from} » n’existe pas ici, ajouter ce fichier dans l’onglet Fichiers`)
+        if (!defaults.repository)
+          badRequest(`Compose : « ${from} » n’existe pas ici, ajouter ce fichier sous « Fichiers » dans l’onglet Général`)
         const folder = kind === 'secrets' ? '/run/secrets/' : '/'
         binds.push({ from, path: parseFilePath(path.startsWith('/') ? path : folder + path) })
       }

@@ -101,6 +101,7 @@ export function TasksTab({ service, reload: reloadService }: TabProps) {
         </SettingList>
       )}
       <ListView
+        compact
         items={data.tasks}
         itemKey={(task) => task.id}
         search={(task) => `${task.name} ${task.command} ${scheduleLabel(task.schedule)}`}

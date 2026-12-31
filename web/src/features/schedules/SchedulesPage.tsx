@@ -63,7 +63,8 @@ export function SchedulesPage() {
         empty={{
           icon: CalendarClock,
           title: 'Rien de planifié',
-          description: "Ajoutez une tâche dans « Automatisation » d'un service, ou une sauvegarde dans « Données ».",
+          description:
+            "Ajoutez une tâche dans « Tâches planifiées » d'un service, ou une sauvegarde dans « Volumes et sauvegardes ».",
         }}
         filters={[
           {
