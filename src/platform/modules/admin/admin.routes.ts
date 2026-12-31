@@ -12,8 +12,10 @@ import { createPasswordLink } from '../auth/recovery.service.ts'
 import { emailAvailable, sendMail } from '../notifications/delivery.ts'
 import { PLAN_COLUMNS } from '../billing/plans.service.ts'
 import { enforceSubscriptions } from '../billing/subscription.service.ts'
+import { dokployBusy } from '../dokploy/dokploy.service.ts'
 import { applyLimitsToServers } from '../quotas/apply-limits.ts'
 import { getUsage, LIMIT_KEYS, mergeLimits } from '../quotas/quotas.service.ts'
+import { resetLimits } from '../quotas/reset-limits.ts'
 import { config } from '../../core/config.ts'
 import { isServerOnline } from '../servers/agent-hub.ts'
 import { appsDomainOf, LOCAL_SERVER } from '../servers/apps-domain.ts'
@@ -105,10 +107,12 @@ export async function adminRoutes(app: FastifyInstance) {
     const user =
       (await queryOne('SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL', [req.params.id])) ??
       badRequest('Utilisateur introuvable')
-    // Une offre gratuite n'a pas de date de fin.
+    // Une offre gratuite n'a pas de date de fin. Une autre offre apporte ses propres limites.
     if (body.planId)
       await queryMany(
-        'UPDATE users u SET plan_id = p.id, paid_until = CASE WHEN p.price = 0 THEN NULL ELSE u.paid_until END FROM plans p WHERE u.id = $1 AND p.id = $2',
+        `UPDATE users u SET plan_id = p.id, paid_until = CASE WHEN p.price = 0 THEN NULL ELSE u.paid_until END,
+         limit_overrides = CASE WHEN u.plan_id = p.id THEN u.limit_overrides ELSE '{}' END
+         FROM plans p WHERE u.id = $1 AND p.id = $2`,
         [user.id, body.planId],
       )
     // `null` : offre accordée sans date de fin.
@@ -135,6 +139,16 @@ export async function adminRoutes(app: FastifyInstance) {
     await enforceSubscriptions(user.id)
     await applyLimitsToServers(user.id)
     return { ok: true }
+  })
+
+  // Sans `ids`, tous les comptes.
+  app.post<ApiRequest>('/api/admin/limits/reset', async (req) => {
+    if (dokployBusy()) throw new HttpError(409, 'La reprise de Dokploy est en cours : réessayez quand elle est finie')
+    const { ids } = req.body ?? {}
+    if (ids !== undefined && !(Array.isArray(ids) && ids.every((id) => UUID_TEXT.test(String(id))))) badRequest('Compte inconnu')
+    const result = await resetLimits(ids, req.body?.force === true)
+    for (const id of result.reset) await audit(req, 'admin.limites.offre', id)
+    return result
   })
 
   app.delete<ApiRequest>('/api/admin/users/:id', async (req) => {

@@ -409,6 +409,12 @@ const last = (value) => {
 last('un')
 assert.equal((await step('bascule')).phase, 'basculé')
 await check('un', 5001)
+const { kept } = await nkserv('POST', '/admin/limits/reset', {})
+for (const { email, overrides } of (await nkserv('GET', '/admin')).users) {
+  const over = kept.find((entry) => entry.email === email)?.over
+  console.log(' ', email, over ? `dépasse son offre : ${over.join(', ')}` : 'suit son offre')
+  assert.equal(Object.keys(overrides).length > 0, !!over, 'les limites suivent l’offre, sauf si les services n’y tiennent pas')
+}
 
 say('Un compte repris se connecte avec son mot de passe Dokploy')
 const guest = client(NKSERV, '/api')
