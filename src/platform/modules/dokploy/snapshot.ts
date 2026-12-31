@@ -31,6 +31,8 @@ export type ServicePlan = Plan & {
   cold?: boolean
   githubId?: string
   registry?: { server: string; username: string; password: string }
+  /** Mémoire à donner aux conteneurs d'un fichier Compose suivi dans un dépôt, d'après ce qu'ils occupent. */
+  unitMemoryMb?: Record<string, number>
   backup?: { everyHours: number; keep: number; destinationId?: string }
 }
 export type EnvironmentPlan = { id: string; name: string; isDefault: boolean; services: ServicePlan[] }
@@ -211,6 +213,13 @@ export function readProjects(tables: Tables, runtime: Runtime): ProjectPlan[] {
           running: !!now?.running,
           autoDeploy: row.autoDeploy !== false,
           backup: backupOf(tables, key, row[key]),
+          ...(plan.project
+            ? {
+                unitMemoryMb: Object.fromEntries(
+                  Object.entries(now?.units ?? {}).map(([name, used]) => [name, roomy(used, 256)]),
+                ),
+              }
+            : {}),
           ...extra,
         })
       }

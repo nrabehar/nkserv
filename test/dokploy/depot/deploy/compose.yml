@@ -1,0 +1,19 @@
+# Repris par reprise.mjs, depuis ce dépôt : construction dans un dossier voisin, base publiée, attente laissée à l'application.
+services:
+  web-depot:
+    build: { context: ../site }
+    restart: unless-stopped
+    environment:
+      ADRESSE: base-depot
+      PGPASSWORD: ${OBLIGATOIRE:?requis}
+    expose: ['8000']
+    depends_on: [base-depot]
+  base-depot:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${OBLIGATOIRE:?requis}
+    ports: ['54329:5432']
+    volumes: ['donnees:/var/lib/postgresql/data']
+volumes:
+  donnees:

@@ -93,8 +93,9 @@ export async function runDeployment(deployment: Row) {
           ...(plan.web?.unit === (unit.alias ?? unit.name) && service.kind !== 'compose' ? { PORT: String(plan.web.port) } : {}),
           // Les variables partagées, que le service peut remplacer.
           ...shared,
-          ...plan.composeEnv?.[unit.name],
           ...env,
+          // Comme Docker Compose : ce qui est écrit dans le fichier l'emporte sur les variables du service.
+          ...plan.composeEnv?.[unit.name],
         },
       })),
       release: service.release_command ?? undefined,

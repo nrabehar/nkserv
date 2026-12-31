@@ -26,6 +26,8 @@ export type ServiceConfig = {
   composePath?: string
   /** Taille donnée aux volumes qu'il déclare. */
   volumeSizeMb?: number
+  /** Mémoire mesurée dans Dokploy, pour les conteneurs sans limite écrite. */
+  unitMemoryMb?: Record<string, number>
   webUnit?: string
 }
 
@@ -87,14 +89,21 @@ export function parseServiceInput(
   else if (kind === 'database') result = old ? { engine: current.engine, version: current.version } : parseEngine(body)
   else if (body.compose === undefined && !(current.composeEnc && !(body.composePath && body.composePath !== current.composePath)))
     // Pas encore de fichier, ou un autre chemin dans le dépôt : il sera lu au prochain déploiement.
-    result = { healthPath: web.healthPath, ...followed(body, current) }
+    result = { healthPath: web.healthPath, unitMemoryMb: current.unitMemoryMb, ...followed(body, current) }
   else {
     const text = body.compose ?? decrypt(current.composeEnc)
-    const units = parseCompose(text, { cpu: 0.25, memoryMb: 128, variables, repository: !!followed(body, current) })
+    const units = parseCompose(text, {
+      cpu: 0.25,
+      memoryMb: 128,
+      unitMemoryMb: current.unitMemoryMb,
+      variables,
+      repository: !!followed(body, current),
+    })
     memoryMb = units.reduce((a, u) => a + u.memoryMb, 0)
     cpu = Math.max(...units.map((u) => u.cpu))
     result = {
       composeEnc: encrypt(text),
+      unitMemoryMb: current.unitMemoryMb,
       webUnit: body.webUnit ? parseSlug(body.webUnit, 'Service web') : current.webUnit,
       healthPath: web.healthPath,
       // Sans fichier suivi, le dépôt ne sert qu'aux services qui ont « build: ».

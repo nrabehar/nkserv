@@ -138,6 +138,7 @@ export const storedUnits = (service: Row) =>
   readCompose(decrypt(service.config.composeEnc), {
     cpu: 0.25,
     memoryMb: 128,
+    unitMemoryMb: service.config.unitMemoryMb,
     variables: service.env_enc ? JSON.parse(decrypt(service.env_enc)) : {},
     repository: !!service.config.composePath,
   })
@@ -145,6 +146,8 @@ export const storedUnits = (service: Row) =>
 export type ComposeOptions = {
   cpu: number
   memoryMb: number
+  /** Mémoire des conteneurs sans limite écrite, mesurée là où ils tournaient avant. */
+  unitMemoryMb?: Record<string, number>
   /** Valeurs de `${NOM}` dans le fichier. */
   variables?: Record<string, string>
   /** Fichier lu dans un dépôt : ses « ./fichier:/chemin » désignent d'autres fichiers du dépôt. */
@@ -260,7 +263,7 @@ export function readCompose(text: unknown, defaults: ComposeOptions): { units: C
       cpu: cpu === undefined ? defaults.cpu : parseNumber(Number(cpu), 'cpus', 0.05, 256),
       memoryMb:
         mem === undefined
-          ? Math.max(defaults.memoryMb, once ? ONCE_MB : 0)
+          ? Math.max(defaults.unitMemoryMb?.[name] ?? defaults.memoryMb, once ? ONCE_MB : 0)
           : parseInteger(memory(mem), 'mémoire (Mo)', 32, 1048576),
       volumes,
       binds,
