@@ -1,4 +1,4 @@
-import { ArrowRightLeft, CircleAlert, CircleCheck, CircleDashed, Download, Undo2 } from 'lucide-react'
+import { ArrowRightLeft, CircleAlert, CircleCheck, CircleDashed, Download, Square, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '@/api/client'
 import { confirm } from '@/components/common/confirm'
@@ -33,7 +33,7 @@ type State = {
   readable: boolean
   stopped: boolean
   phase: 'neuf' | 'préparé' | 'basculé' | 'supprimé'
-  job: { name: string; step: string; error?: string; running: boolean } | null
+  job: { name: string; step: string; error?: string; running: boolean; stopping?: number } | null
   items: Item[]
   invitations: { email: string; link: string }[]
   archive?: string
@@ -76,7 +76,14 @@ export function DokployTab() {
         <Alert role="status" variant={state.job.error ? 'destructive' : 'default'}>
           {running ? <Spinner /> : <CircleAlert />}
           <AlertTitle>{state.job.name}</AlertTitle>
-          <AlertDescription>{state.job.error ?? state.job.step}</AlertDescription>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            {state.job.error ?? state.job.step}
+            {running && state.job.name === 'Reprise' && (
+              <Button variant="outline" size="sm" disabled={!!state.job.stopping} onClick={() => void send('arret')}>
+                <Square /> {state.job.stopping ? 'Arrêt en cours' : 'Arrêter'}
+              </Button>
+            )}
+          </AlertDescription>
         </Alert>
       )}
       {!running && <NextStep state={state} send={send} />}

@@ -158,6 +158,14 @@ test('les visiteurs vont au port publié, pas à la base qui expose le sien', ()
   assert.equal(units[0]!.name, 'db')
   assert.equal(frontUnit(units)?.name, 'web')
   assert.equal(frontUnit(p('services:\n  a: { image: x, expose: [3000] }\n'))?.name, 'a')
+  assert.deepEqual(
+    p('services:\n  a: { image: x, environment: { VIDE: , B: 1 } }\n')[0]!.env,
+    { B: '1' },
+    '« NOM: » vient du service',
+  )
+  const base = 'services:\n  base: { image: postgres, ports: ["5432:5432"] }\n'
+  assert.equal(frontUnit(p(base)), undefined, 'une base publiée n’est pas un site')
+  assert.equal(frontUnit(p(`${base}  app: { image: x, expose: [3000] }\n`))?.name, 'app')
 })
 
 test('un fichier durci garde ses restrictions, ses attentes et ses tâches uniques', () => {

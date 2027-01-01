@@ -241,6 +241,33 @@ volumes:
   coffre:
 `,
 )
+// Un fichier Compose suivi dans un dépôt. ADRESSE, dans ses variables, ne doit pas l'emporter sur celle du fichier.
+const DEPOT_ENV = 'OBLIGATOIRE=mot-depot\nADRESSE=127.0.0.1'
+const { composeId: depot } = await post('compose.create', {
+  name: 'Depot suivi',
+  appName: 'depot-suivi',
+  composeType: 'docker-compose',
+  environmentId: awa,
+  composeFile: '',
+})
+await post('compose.update', {
+  composeId: depot,
+  sourceType: 'git',
+  customGitUrl: 'https://github.com/nrabehar/nkserv.git',
+  customGitBranch: process.env.BRANCH ?? 'main',
+  composePath: './test/dokploy/depot/deploy/compose.yml',
+  env: DEPOT_ENV,
+})
+await post('domain.create', {
+  host: 'depot.example.com',
+  composeId: depot,
+  serviceName: 'web-depot',
+  port: 8000,
+  https: false,
+  certificateType: 'none',
+  domainType: 'compose',
+  path: '/',
+})
 // Deux applications GitHub sur le même compte : chacune doit garder ses clés.
 const secret = []
 for (const name of ['secret-un', 'secret-deux']) {
@@ -255,6 +282,7 @@ for (const [type, base] of Object.entries(bases)) await post(`${type}.deploy`, {
 for (const { applicationId } of [site, nginx, git, ...secret]) await post('application.deploy', { applicationId })
 await post('compose.deploy', { composeId: stack.composeId })
 await post('compose.deploy', { composeId: coffre })
+await post('compose.deploy', { composeId: depot })
 
 // Un second compte : l'invitation passerait par un courriel, on écrit ce que Dokploy écrirait.
 pg(
@@ -280,6 +308,7 @@ update application set "sourceType"='github',"githubId"='gh${index}',owner='exem
 const inside = (name) => docker(['ps', '-q', '--filter', `label=com.docker.compose.service=${name}`])
 await until('base durcie', () => shell(inside('coffre-base'), 'psql -U postgres -tAc "select count(*) from pret"') === '1', 300)
 await post('compose.deploy', { composeId: collecteur })
+await until('dépôt suivi', async () => (await visit('depot.example.com')).includes('depot-repris'), 400)
 await until('collecteur', () => shell(inside('collecteur'), 'cat /tmp/lu').trim() === '7', 300)
 const ROWS = 'with recursive n as (select 1 i union all select i+1 from n where i<900)'
 await until('PostgreSQL', () => {
@@ -348,6 +377,42 @@ const step = async (path, body = {}, seconds = 1200) => {
   )
   return state
 }
+// Arrêtée en route, elle rend la main sans rien laisser « en cours », puis repart.
+await nkserv('POST', '/admin/dokploy/reprise', {})
+await until(
+  'premier service',
+  async () => (await nkserv('GET', '/admin/dokploy')).items.some((item) => item.status === 'en cours'),
+  300,
+)
+await nkserv('POST', '/admin/dokploy/arret', {})
+const halted = await until(
+  'arrêt',
+  async () => {
+    const current = await nkserv('GET', '/admin/dokploy')
+    return !current.job.running && current
+  },
+  180,
+)
+assert.match(halted.job.error, /demande/)
+assert.ok(!halted.items.some((item) => item.status === 'en cours'))
+// Une variable manque : la création s'arrête au milieu. Une fois corrigée, « Réessayer » n'oublie ni domaine ni réglage.
+const setEnv = (env) =>
+  pg(swarm('dokploy-postgres'), 'dokploy', 'dokploy', `update compose set env='${env}' where "composeId"='${depot}'`)
+setEnv('ADRESSE=127.0.0.1')
+await nkserv('POST', '/admin/dokploy/reprise', {})
+const partial = await until(
+  'reprise partielle',
+  async () => {
+    const current = await nkserv('GET', '/admin/dokploy')
+    return !current.job.running && current
+  },
+  1200,
+)
+assert.deepEqual(
+  partial.items.filter((item) => item.status !== 'repris').map((item) => `${item.name} : ${item.error}`),
+  ['depot-suivi : Compose : variable « OBLIGATOIRE » absente de l’onglet Environnement du service'],
+)
+setEnv(DEPOT_ENV)
 const prepared = await step('reprise')
 assert.equal(prepared.phase, 'préparé')
 assert.match(await visit('vitrine.example.com'), /Name: commun/, 'Dokploy sert toujours les sites')
@@ -371,6 +436,7 @@ async function check(cache, rows) {
   for (const name of ['secret-un', 'secret-deux']) assert.match(await visit(`${name}.example.com`), /^200/, name)
   assert.match(await visit('nginx.example.com'), /^401/)
   assert.match(await visit('nginx.example.com', 'moi:court'), /config montee/)
+  await until('fichier Compose du dépôt', async () => (await visit('depot.example.com')).includes('depot-repris'), 90)
   await until('dépôt', async () => (await visit('git.example.com')).startsWith('200'), 60)
   assert.equal(pg(own('base-clients'), 'postgres', 'app', 'select count(*) from c'), String(rows))
   for (const [name, tools] of [

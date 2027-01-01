@@ -124,6 +124,8 @@ export function normalizeCompose(root: Object_, variables: Record<string, string
     // « NOM » seul reprend la valeur du service, déjà donnée au conteneur.
     if (Array.isArray(service.environment))
       service.environment = service.environment.filter((entry) => !/^[A-Za-z_]\w*$/.test(String(entry)))
+    else if (isObject(service.environment))
+      service.environment = Object.fromEntries(Object.entries(service.environment).filter(([, value]) => value !== null))
     for (const key of ['command', 'entrypoint'])
       if (typeof service[key] === 'string') service[key] = splitCommand(service[key] as string)
     if (Array.isArray(service.volumes)) {

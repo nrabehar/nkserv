@@ -24,9 +24,11 @@ jobs:
       - name: Installer nkserv à côté
         run: sudo env "PATH=$PATH" NKSERV_IP=127.0.0.1 bash deploy/install.sh
       - name: Reprendre, basculer, revenir, supprimer
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           code=$(sudo sed -n 's/^NKSERV_SETUP_CODE=//p' /etc/nkserv/platform.env)
-          sudo env "PATH=$PATH" CODE="$code" node test/dokploy/reprise.mjs
+          sudo env "PATH=$PATH" CODE="$code" BRANCH="$BRANCH" node test/dokploy/reprise.mjs
       - name: En cas d'échec
         if: failure()
         run: |

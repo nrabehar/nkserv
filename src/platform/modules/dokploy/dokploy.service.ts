@@ -17,6 +17,7 @@ import { installationLogin, moveWebhook, type OwnApp, readOwnApp } from '../git/
 import { reachableFromInternet } from '../git/github-manifest.ts'
 import { overflows } from '../billing/plans.service.ts'
 import { applyLimitsToServers } from '../quotas/apply-limits.ts'
+import { cancelDeployment } from '../deployments/deployment.service.ts'
 import { getUser, mergeLimits } from '../quotas/quotas.service.ts'
 import { callAgent, isServerOnline } from '../servers/agent-hub.ts'
 import { LOCAL_SERVER } from '../servers/apps-domain.ts'
@@ -73,7 +74,7 @@ export type Choices = {
 }
 
 let state: State = fresh()
-let job: { name: string; step: string; error?: string; running: boolean } | null = null
+let job: { name: string; step: string; error?: string; running: boolean; stopping?: number } | null = null
 const journal: { at: string; line: string }[] = []
 
 function fresh(): State {
@@ -81,6 +82,27 @@ function fresh(): State {
 }
 
 export const dokployBusy = () => !!job?.running
+
+const PREPARE = 'Reprise'
+const checkStop = () => {
+  if (job?.stopping) throw new Error('Arrêtée à votre demande. « Réessayer » continue où elle en était.')
+}
+
+/** Seule la reprise s'arrête : elle ne touche pas à Dokploy. Une bascule coupée au milieu laisserait les sites éteints. */
+export async function stopPrepare() {
+  if (!job?.running || job.name !== PREPARE) badRequest('Aucune reprise en cours')
+  job!.stopping ??= Date.now()
+  say('Arrêt demandé : fin de l’étape en cours')
+  // Une base neuve est prête en quelques secondes ; coupée pendant qu'elle se prépare, elle ne démarrerait plus jamais.
+  const busy = Object.values(state.items).flatMap((item) =>
+    item.status === 'en cours' && item.serviceId && !ENGINES.includes(item.kind) ? [item.serviceId] : [],
+  )
+  for (const deployment of await queryMany(
+    "SELECT * FROM deployments WHERE service_id = ANY($1) AND status IN ('queued','building','deploying')",
+    [busy],
+  ))
+    await cancelDeployment(deployment)
+}
 
 const say = (line: string) => {
   if (job) job.step = line
@@ -357,7 +379,7 @@ async function addAccountSettings(source: Source, project: ProjectPlan, userId: 
 
 export function prepare(app: FastifyInstance, wanted: Choices) {
   if (state.phase === 'basculé' || state.phase === 'supprimé') badRequest('La bascule est déjà faite')
-  launch('Reprise', async () => {
+  launch(PREPARE, async () => {
     const choices = (state.choices = {
       planId: wanted.planId ?? state.choices.planId,
       owners: { ...state.choices.owners, ...wanted.owners },
@@ -374,7 +396,10 @@ export function prepare(app: FastifyInstance, wanted: Choices) {
       for (const service of servicesOf(project)) await track(project, service)
     }
     await save()
-    for (const plan of source.projects.flatMap(servicesOf)) if (!plan.blocked) await sizeVolumes(plan)
+    for (const plan of source.projects.flatMap(servicesOf)) {
+      checkStop()
+      if (!plan.blocked) await sizeVolumes(plan)
+    }
     const owners = new Set(source.projects.map((project) => project.owner))
     for (const owner of owners) await raiseFor(source, owner)
     for (const project of source.projects) await prepareProject(app, source, project)
@@ -439,6 +464,7 @@ async function prepareProject(app: FastifyInstance, source: Source, project: Pro
       const ordered = environment.services.toSorted((a, b) => Number(!isBase(a)) - Number(!isBase(b)))
       const started: string[] = []
       for (const plan of ordered) {
+        if (job?.stopping) break
         const item = state.items[plan.id]!
         if (item.status === 'non repris') continue
         const done = item.status === 'repris'
@@ -449,6 +475,10 @@ async function prepareProject(app: FastifyInstance, source: Source, project: Pro
           if (plan.database) started.push(item.serviceId!)
           item.status = 'repris'
         } catch (error) {
+          if (job?.stopping) {
+            item.status = 'attente'
+            break
+          }
           Object.assign(item, { status: 'échec', error: (error as Error).message })
           say(`${plan.name} : ${item.error}`)
         }
@@ -468,6 +498,7 @@ async function prepareProject(app: FastifyInstance, source: Source, project: Pro
       )
       // Rien ne tourne en double avec Dokploy : ni tâche, ni envoi, ni mémoire occupée pour rien.
       for (const serviceId of started) await nkserv.send('POST', `/services/${serviceId}/stop`, {}).catch(() => {})
+      checkStop()
     }
   })
 }
@@ -494,6 +525,7 @@ async function retryTogether(
     before = failed().length
     for (const plan of plans) if (state.items[plan.id]!.status === 'repris') await start(plan)
     for (const plan of failed()) {
+      if (job?.stopping) return
       const item = state.items[plan.id]!
       say(`${plan.name} : nouvel essai avec les autres services du projet`)
       try {
@@ -553,9 +585,19 @@ async function prepareService(nkserv: Writer, source: Source, context: Context) 
   if (!item.serviceId) {
     // Créé juste avant une coupure, sans avoir été noté.
     const same = await queryOne('SELECT id FROM services WHERE environment_id = $1 AND name = $2', [environmentId, plan.name])
-    item.serviceId = same?.id ?? (await createService(nkserv, source, context))
+    if (same && !plan.database)
+      // Ses variables d'aujourd'hui : elles ont pu être corrigées dans Dokploy depuis.
+      await queryMany('UPDATE services SET env_enc = $2 WHERE id = $1', [
+        same.id,
+        encrypt(JSON.stringify(rewriteEnv(plan.body.env ?? {}, targets).env)),
+      ])
+    const created: string = same?.id ?? (await createService(nkserv, context))
+    await configure(nkserv, source, context, created)
+    item.serviceId = created
     await save()
-  }
+  } else if (!done && !plan.database) await configure(nkserv, source, context, item.serviceId)
+  else if (!(await queryOne('SELECT 1 FROM domains WHERE service_id = $1 AND NOT platform', [item.serviceId])))
+    await addDomains(nkserv, source, plan, item.serviceId)
   const id = item.serviceId!
   if (plan.database) {
     await startAndWait(nkserv, id, plan.name)
@@ -570,8 +612,8 @@ async function prepareService(nkserv: Writer, source: Source, context: Context) 
   await verifyApplication(nkserv, plan, item)
 }
 
-async function createService(nkserv: Writer, source: Source, context: Context): Promise<string> {
-  const { plan, projectId, environmentId, userId, targets } = context
+async function createService(nkserv: Writer, context: Context): Promise<string> {
+  const { plan, projectId, environmentId, targets } = context
   const body = { ...plan.body }
   if (body.env) {
     const { env, changed } = rewriteEnv(body.env, targets)
@@ -590,15 +632,23 @@ async function createService(nkserv: Writer, source: Source, context: Context): 
     // Une adresse de plus, pour essayer avant de changer quoi que ce soit au domaine.
     address: reachable && plan.domains.every((domain) => !domain.generate),
   })
+  return id
+}
+
+/** Tout ce qui entoure le service. Refait en entier après un échec : une étape manquée laisserait un site sans domaine. */
+async function configure(nkserv: Writer, source: Source, { plan, userId, targets }: Context, id: string) {
   if (plan.registry)
     await queryMany(
       'INSERT INTO registries(user_id, server, username, password_enc) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
       [userId, plan.registry.server, plan.registry.username, encrypt(plan.registry.password)],
     )
   await connectGit(source, plan, id, userId)
-  if (plan.project) {
-    await nkserv.send('POST', `/services/${id}/compose/read`, {})
-  }
+  if (plan.unitMemoryMb)
+    await queryMany("UPDATE services SET config = config || jsonb_build_object('unitMemoryMb', $2::jsonb) WHERE id = $1", [
+      id,
+      JSON.stringify(plan.unitMemoryMb),
+    ])
+  if (plan.project) await nkserv.send('POST', `/services/${id}/compose/read`, {})
   // Tel quel : le mot de passe d'un visiteur peut être plus court que ce que l'écran accepte aujourd'hui.
   if (plan.protection)
     await queryMany('UPDATE services SET auth_enc = $2, auth_user = $3 WHERE id = $1', [
@@ -606,13 +656,13 @@ async function createService(nkserv: Writer, source: Source, context: Context): 
       encrypt(plan.protection.password),
       plan.protection.user,
     ])
-  await addExtras(nkserv, { ...plan, protection: undefined }, id, targets)
+  const planned = await queryOne('SELECT 1 FROM cron_tasks WHERE service_id = $1 LIMIT 1', [id])
+  await addExtras(nkserv, { ...plan, protection: undefined, tasks: planned ? [] : plan.tasks }, id, targets)
   if (plan.backup)
     await nkserv
       .send('PUT', `/services/${id}/backup-schedule`, { everyHours: plan.backup.everyHours, keep: plan.backup.keep })
       .catch((error) => plan.notes.push(`sauvegarde programmée non reprise : ${error.message}`))
   await addDomains(nkserv, source, plan, id)
-  return id
 }
 
 async function connectGit(source: Source, plan: ServicePlan, id: string, userId: string) {
@@ -636,7 +686,10 @@ async function connectGit(source: Source, plan: ServicePlan, id: string, userId:
 
 /** Dokploy servait déjà ces domaines sur cette machine, et c'est l'administrateur qui les reprend : la preuve est faite. */
 async function addDomains(nkserv: Writer, source: Source, plan: ServicePlan, id: string) {
-  for (const domain of plan.domains)
+  const present = await queryMany('SELECT hostname, path, platform FROM domains WHERE service_id = $1', [id])
+  for (const domain of plan.domains) {
+    const same = (row: Row) => (domain.generate ? row.platform : row.hostname === domain.hostname && row.path === domain.path)
+    if (present.some(same)) continue
     try {
       const { id: domainId } = await nkserv.send('POST', `/services/${id}/domains`, domain)
       if (!domain.hostname) continue
@@ -651,6 +704,7 @@ async function addDomains(nkserv: Writer, source: Source, plan: ServicePlan, id:
     } catch (error) {
       plan.notes.push(`domaine ${domain.hostname ?? 'généré'} non repris : ${(error as Error).message}`)
     }
+  }
 }
 
 async function addCertificate(source: Source, domain: Row) {
@@ -731,7 +785,12 @@ async function waitDeployment(nkserv: Writer, id: string): Promise<{ status: str
   // Une construction a son propre délai, fixé par l'offre : celui-ci n'est qu'un garde-fou.
   for (let attempt = 0; attempt < 2700; attempt++) {
     const [last] = (await nkserv.send('GET', `/services/${id}`)).deployments
-    if (['live', 'failed', 'canceled'].includes(last?.status)) return last
+    if (['live', 'failed', 'canceled'].includes(last?.status)) {
+      checkStop()
+      return last
+    }
+    // L'annulation n'a pas abouti : ne pas attendre la fin d'une longue construction.
+    if (job?.stopping && Date.now() - job.stopping > 90_000) checkStop()
     await sleep(2000)
   }
   return { status: 'failed', error: 'aucune réponse après 90 minutes' }

@@ -138,6 +138,7 @@ export const storedUnits = (service: Row) =>
   readCompose(decrypt(service.config.composeEnc), {
     cpu: 0.25,
     memoryMb: 128,
+    unitMemoryMb: service.config.unitMemoryMb,
     variables: service.env_enc ? JSON.parse(decrypt(service.env_enc)) : {},
     repository: !!service.config.composePath,
   })
@@ -145,6 +146,8 @@ export const storedUnits = (service: Row) =>
 export type ComposeOptions = {
   cpu: number
   memoryMb: number
+  /** Mémoire des conteneurs sans limite écrite, mesurée là où ils tournaient avant. */
+  unitMemoryMb?: Record<string, number>
   /** Valeurs de `${NOM}` dans le fichier. */
   variables?: Record<string, string>
   /** Fichier lu dans un dépôt : ses « ./fichier:/chemin » désignent d'autres fichiers du dépôt. */
@@ -260,7 +263,7 @@ export function readCompose(text: unknown, defaults: ComposeOptions): { units: C
       cpu: cpu === undefined ? defaults.cpu : parseNumber(Number(cpu), 'cpus', 0.05, 256),
       memoryMb:
         mem === undefined
-          ? Math.max(defaults.memoryMb, once ? ONCE_MB : 0)
+          ? Math.max(defaults.unitMemoryMb?.[name] ?? defaults.memoryMb, once ? ONCE_MB : 0)
           : parseInteger(memory(mem), 'mémoire (Mo)', 32, 1048576),
       volumes,
       binds,
@@ -378,10 +381,14 @@ function sharedFile(declared: unknown, name: string, kind: string): { file: stri
   return !file || /^[/~]/.test(file) ? badRequest(`Compose : ${kind}.${name} doit désigner un fichier du dépôt`) : { file }
 }
 
+/** Bases, caches, files de messages et courrier : ils ne parlent pas HTTP, un visiteur n'a rien à y faire. */
+const NOT_WEB = [21, 22, 25, 465, 587, 1433, 1521, 1883, 3306, 5432, 5433, 5672, 6379, 6432, 9042, 9092, 11211, 27017]
+
 /** Le conteneur qui reçoit les visiteurs, si rien n'est choisi : un port 80 publié, sinon un port publié, sinon un port. */
 export const frontUnit = (units: ComposeUnit[]): ComposeUnit | undefined => {
-  const published = units.filter((unit) => unit.published)
-  return published.find((unit) => unit.port === 80) ?? published[0] ?? units.find((unit) => unit.port)
+  const web = units.filter((unit) => unit.port && !NOT_WEB.includes(unit.port))
+  const published = web.filter((unit) => unit.published)
+  return published.find((unit) => unit.port === 80) ?? published[0] ?? web[0]
 }
 
 export function sortUnits<T extends { name: string; dependsOn: string[] }>(units: T[]): T[] {

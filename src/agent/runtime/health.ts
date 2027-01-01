@@ -15,6 +15,10 @@ async function allAnswer({ web, units, deploymentId }: DeploySpec, port = web!.p
   return true
 }
 
+/** Une application démarrée avant que sa base réponde s'arrête, puis repart : normal dans un fichier Compose. */
+const RESTARTS = 8
+const STEADY_MS = 4000
+
 /** Laisse à l'application le temps d'ouvrir le port prévu avant d'en chercher un autre. */
 const PATIENCE_MS = 10_000
 
@@ -79,6 +83,7 @@ export async function waitHealthy(
   for (;;) {
     signal.throwIfAborted()
     let busy = false
+    let unsteady = false
     for (const [index, id] of ids.entries()) {
       const { State, RestartCount } = await dockerApi('GET', `/containers/${id}/json`)
       if (State.OOMKilled) throw new Error('L’application a dépassé sa mémoire au démarrage')
@@ -89,13 +94,17 @@ export async function waitHealthy(
         busy ||= State.Status !== 'exited'
         continue
       }
+      if (spec.units.length > 1 && RestartCount <= RESTARTS && (State.Running || State.Restarting)) {
+        unsteady ||= RestartCount > 0 && (State.Restarting || Date.now() - Date.parse(State.StartedAt) < STEADY_MS)
+        continue
+      }
       if (!State.Running || RestartCount > 0) throw new Error(`L’application s’est arrêtée au démarrage (code ${State.ExitCode})`)
     }
     if (!spec.web) {
       const elapsed = Date.now() - startedAt
-      if (elapsed > 4000 && (!busy || elapsed > max)) return undefined
+      if (elapsed > STEADY_MS && !unsteady && (!busy || elapsed > max)) return undefined
     } else {
-      if (await allAnswer(spec)) {
+      if (!unsteady && (await allAnswer(spec))) {
         log(`[nkserv] Application prête ✓ après ${Math.round((Date.now() - startedAt) / 1000)} s`)
         return spec.web.port
       }
