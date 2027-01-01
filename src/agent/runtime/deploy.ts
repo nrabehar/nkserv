@@ -1,4 +1,4 @@
-import { type DeploySpec, type Limits, containerName } from '../../shared/types.ts'
+import { type DeploySpec, type Limits, containerName, IMAGE_GONE } from '../../shared/types.ts'
 import { build } from '../build/builder.ts'
 import { dockerApi, ignoreMissing } from '../docker/client.ts'
 import { containerConfig, listContainers, removeContainer, writeFiles } from './containers.ts'
@@ -48,7 +48,7 @@ async function run(
         // Image déjà construite par nkserv (retour arrière) : locale, jamais téléchargée.
         if (unit.image.startsWith('nkserv/')) {
           const image = await dockerApi('GET', `/images/${unit.image}/json`).catch(() => {
-            throw new Error('Cette version n’est plus conservée')
+            throw new Error(IMAGE_GONE)
           })
           ids.set(unit.image, image.Id)
           imageMb += Math.ceil(image.Size / 1048576)

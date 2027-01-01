@@ -6,6 +6,7 @@ import { askAgent } from '../servers/agent-hub.ts'
 import { type DeploymentPlan, planDeployment } from './deployment.planner.ts'
 import { replicate } from './replicate.ts'
 import { wakeQueue } from './deployment.queue.ts'
+import { keepMemory } from '../services/raise-memory.ts'
 import { isConfigured } from '../services/service.input.ts'
 
 export async function enqueueDeployment(
@@ -47,6 +48,7 @@ export async function enqueueDeployment(
     if (options.from) {
       plan = JSON.parse(decrypt(options.from.snapshot.enc))
       delete plan.builds
+      keepMemory(plan, service)
     } else {
       plan = planDeployment(service, await queryMany('SELECT * FROM volumes WHERE service_id = $1', [service.id], db), id)
       if (options.ref) for (const build of plan.builds ?? []) build.ref = options.ref

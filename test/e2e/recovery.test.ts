@@ -102,4 +102,26 @@ describe('reprise après une panne', { concurrency: 1 }, () => {
     await stack.waitForLive(id, await stack.deploy(id))
     await stack.remove(id)
   })
+
+  test('conteneur et image effacés par un nettoyage de Docker : le service est reconstruit tout seul', async () => {
+    stack.git.commit({ Dockerfile: 'FROM busybox:stable\nCMD ["httpd","-f","-p","3000","-h","/etc"]\n' })
+    const { id, deployment } = await stack.createService({
+      kind: 'git',
+      name: 'efface',
+      url: REPOSITORY_URL,
+      branch: 'main',
+      port: 3000,
+      memoryMb: 64,
+      cpu: 0.25,
+    })
+    await stack.waitForLive(id, deployment)
+    const host = (await stack.service(id)).domains[0].hostname
+    await waitFor('site', async () => (await stack.visit(host, '/hostname')).status === 200)
+    const images = () => lines(docker('images', '-q', '--filter', `reference=nkserv/${id}`))
+    docker('rm', '-f', ...all(id))
+    docker('rmi', '-f', ...images())
+    await waitFor('reconstruit', async () => (await stack.service(id)).currentDeployment !== deployment, 180_000)
+    await waitFor('site revenu', async () => (await stack.visit(host, '/hostname')).status === 200, 60_000)
+    await stack.remove(id)
+  })
 })

@@ -27,6 +27,8 @@ export async function accountRoutes(app: FastifyInstance) {
       id: user.id,
       email: user.email,
       role: user.role,
+      /** L'administrateur qui gère ce compte, s'il ne s'agit pas de la personne elle-même. */
+      actor: user.actor_email ?? null,
       plan: user.plan_name,
       paidUntil: user.paid_until,
       subscription: subscriptionState(user.paid_until),
@@ -147,7 +149,23 @@ export async function accountRoutes(app: FastifyInstance) {
     return { ok: true }
   })
 
-  app.get('/api/audit', async (req) =>
-    queryMany('SELECT id, action, target, ip, at FROM audit_log WHERE user_id = $1 ORDER BY id DESC LIMIT 100', [req.user.id]),
-  )
+  // Ses actions, et celles d'un administrateur sur ce compte, avec son nom.
+  app.get('/api/audit', async (req) => {
+    const rows = await queryMany(
+      `SELECT a.id, a.action, a.target, a.ip, a.at, u.email, a.account_id IS NOT NULL AS managed FROM audit_log a
+       LEFT JOIN users u ON u.id = a.user_id
+       WHERE (a.user_id = $1 AND a.account_id IS NULL) OR a.account_id = $1 ORDER BY a.id DESC LIMIT 100`,
+      [req.user.id],
+    )
+    const shared = rows.some((row) => row.managed)
+    return rows.map(({ managed: _managed, email, ...row }) => (shared ? { ...row, email: email ?? 'compte supprimé' } : row))
+  })
+
+  // --- Gérer un autre compte : ouvert depuis Administration, fermé d'ici
+  app.post('/api/acting/stop', { preHandler: session }, async (req) => {
+    if (!req.user.actor_id) badRequest('Vous êtes déjà sur votre compte')
+    await queryMany('UPDATE sessions SET acting_as = NULL WHERE token_hash = $1', [sha256(readSession(req)!)])
+    await audit(req, 'admin.compte.quitter')
+    return { ok: true }
+  })
 }

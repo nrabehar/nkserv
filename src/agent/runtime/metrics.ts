@@ -49,6 +49,7 @@ export async function collectMetrics(): Promise<{ samples: Sample[]; containers:
         oomKilled: info.State.OOMKilled,
         exitCode: info.State.ExitCode,
         restarts: info.RestartCount,
+        uptimeSec: info.State.Running ? Math.max(0, Math.round((Date.now() - Date.parse(info.State.StartedAt)) / 1000)) : 0,
       })
       if (info.State.Running) {
         const sample = await sampleContainer(container.Id, container.Labels).catch(() => null)

@@ -110,6 +110,8 @@ export type ContainerState = {
   oomKilled: boolean
   exitCode: number
   restarts: number
+  /** Depuis quand il tourne ; 0 s'il est arrêté. */
+  uptimeSec?: number
 }
 
 /** Messages échangés sur la connexion sortante de l'agent. */
@@ -120,5 +122,8 @@ export type Msg =
   | { t: 'event'; id: string; data: unknown }
   | { t: 'input'; id: string; data: unknown }
   | { t: 'samples'; samples: Sample[]; containers: ContainerState[] }
+
+/** Le même message des deux côtés : la plateforme reconstruit alors l'image. */
+export const IMAGE_GONE = 'Cette version n’est plus conservée'
 
 export const containerName = (deploymentId: string, unit: string) => `nk-${deploymentId.slice(0, 13)}-${unit}`

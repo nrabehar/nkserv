@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ApiClient } from '../support/api-client.ts'
-import { DEMO, docker, passwords } from '../support/environment.ts'
+import { ADMIN, DEMO, docker, passwords } from '../support/environment.ts'
 import { REPOSITORY_URL } from '../support/git-server.ts'
 import type { Stack } from '../support/stack.ts'
 import { waitFor } from '../support/wait.ts'
@@ -57,6 +57,33 @@ export function securityScenario(stack: Stack) {
       await stack.admin.expect('POST', path, { password: passwords[DEMO] })
       await stack.demo.expect('POST', '/api/login', { email: DEMO, password: passwords[DEMO] })
     }
+  })
+
+  test('l’administrateur gère un autre compte sans toucher à son accès', async () => {
+    assert.equal((await stack.demo.request('POST', `/api/admin/users/${stack.demoId}/act`, {})).status, 403)
+    const { id: adminId } = await stack.admin.expect('GET', '/api/me')
+    await stack.admin.expect('POST', `/api/admin/users/${stack.demoId}/act`, {})
+    try {
+      const me = await stack.admin.expect('GET', '/api/me')
+      assert.deepEqual([me.id, me.role, me.actor], [stack.demoId, 'user', ADMIN])
+      const project = await stack.admin.expect('POST', '/api/projects', { name: 'par-admin' })
+      assert.ok((await stack.demo.expect('GET', '/api/projects')).some((entry: any) => entry.id === project.id))
+      await stack.admin.expect('DELETE', `/api/projects/${project.id}`)
+      for (const [method, path] of [
+        ['GET', '/api/sessions'],
+        ['POST', '/api/tokens'],
+        ['POST', '/api/%61ccount/totp'],
+        ['GET', '/api/admin'],
+      ] as const)
+        assert.equal((await stack.admin.request(method, path, method === 'POST' ? {} : undefined)).status, 403, path)
+      const entry = (await stack.demo.expect('GET', '/api/audit')).find((line: any) => line.action === 'admin.compte.gerer')
+      assert.equal(entry.email, ADMIN, 'la personne voit qui a géré son compte')
+    } finally {
+      await stack.admin.expect('POST', '/api/acting/stop', {})
+    }
+    assert.equal((await stack.admin.expect('GET', '/api/me')).id, adminId)
+    const services = await stack.admin.expect('GET', `/api/admin/users/${stack.demoId}/services`)
+    assert.ok(Array.isArray(services))
   })
 
   test('transmet les variables à un Dockerfile', async () => {

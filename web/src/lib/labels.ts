@@ -49,6 +49,8 @@ export const TRIGGER_LABELS: Record<string, string> = {
 
 export const ACTION_LABELS: Record<string, string> = {
   connexion: 'Connexion',
+  'admin.compte.gerer': 'Compte géré par un administrateur',
+  'admin.compte.quitter': 'Fin de la gestion du compte',
   'domaine.certificat.ajouter': 'Certificat ajouté',
   'domaine.certificat.retirer': 'Certificat retiré',
   'projet.modifier': 'Projet modifié',

@@ -10,26 +10,11 @@ import { TwoFactorPanel } from './TwoFactorPanel.tsx'
 
 export function AccountPage({ me, onChange }: { me: Me; onChange: () => void }) {
   const { data: activity } = useResource<AuditEntry[]>('/audit')
-  const { data: sessions } = useResource<unknown[]>('/sessions')
   return (
     <>
       <PageHeader title="Compte" description={`${me.email}, offre ${me.plan}`} />
       <SettingList>
-        <SettingRow title="Mot de passe" summary="Le changer ferme vos autres sessions">
-          <PasswordPanel />
-        </SettingRow>
-        <SettingRow title="Double authentification" summary={me.totp ? 'Activée' : 'Désactivée'}>
-          <TwoFactorPanel enabled={me.totp} onChange={onChange} />
-        </SettingRow>
-        <SettingRow
-          title="Appareils connectés"
-          summary={
-            sessions && `${sessions.length} session${sessions.length > 1 ? 's' : ''} ouverte${sessions.length > 1 ? 's' : ''}`
-          }
-          action="Voir"
-        >
-          <SessionsPanel />
-        </SettingRow>
+        {!me.actor && <AccessRows me={me} onChange={onChange} />}
         <SettingRow title="Activité" summary="Les dernières actions sur votre compte" action="Voir">
           <AuditList compact entries={activity ?? []} />
         </SettingRow>
@@ -37,6 +22,30 @@ export function AccountPage({ me, onChange }: { me: Me; onChange: () => void }) 
           <AppearancePanel />
         </Row>
       </SettingList>
+    </>
+  )
+}
+
+/** L'accès de la personne : un administrateur qui gère son compte n'y touche pas. */
+function AccessRows({ me, onChange }: { me: Me; onChange: () => void }) {
+  const { data: sessions } = useResource<unknown[]>('/sessions')
+  return (
+    <>
+      <SettingRow title="Mot de passe" summary="Le changer ferme vos autres sessions">
+        <PasswordPanel />
+      </SettingRow>
+      <SettingRow title="Double authentification" summary={me.totp ? 'Activée' : 'Désactivée'}>
+        <TwoFactorPanel enabled={me.totp} onChange={onChange} />
+      </SettingRow>
+      <SettingRow
+        title="Appareils connectés"
+        summary={
+          sessions && `${sessions.length} session${sessions.length > 1 ? 's' : ''} ouverte${sessions.length > 1 ? 's' : ''}`
+        }
+        action="Voir"
+      >
+        <SessionsPanel />
+      </SettingRow>
     </>
   )
 }

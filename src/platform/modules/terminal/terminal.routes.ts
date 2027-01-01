@@ -18,6 +18,7 @@ export async function terminalRoutes(app: FastifyInstance) {
     for (const [key, value] of terminalTickets) if (value.until < Date.now()) terminalTickets.delete(key)
     terminalTickets.set(ticket, {
       user: req.user.id,
+      actor: req.user.actor_id ?? undefined,
       service: service.id,
       unit: req.body?.unit ? parseSlug(req.body.unit, 'Conteneur') : undefined,
       session: readSession(req)!,
