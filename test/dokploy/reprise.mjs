@@ -496,6 +496,9 @@ await until('sites revenus dans Dokploy', async () => (await visit('vitrine.exam
 await until('interface de Dokploy', async () => (await fetch(DOKPLOY)).ok, 90)
 
 say('Basculer de nouveau, puis supprimer Dokploy')
+// Relancé avant sa base, il a pu tomber dans Dokploy : personne ne l'a arrêté, il doit donc repartir dans nkserv.
+const fallen = inside('collecteur')
+if (fallen) docker(['stop', '-t', '1', fallen])
 await until('Redis de Dokploy', () => swarm(bases.redis.appName))
 last('deux')
 await step('bascule')

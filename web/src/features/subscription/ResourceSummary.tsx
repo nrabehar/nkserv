@@ -14,6 +14,7 @@ export function ResourceSummary({ me, projects }: { me: Me; projects: Project[] 
     },
     { label: 'Services', value: usage.services, max: limits.services },
     { label: 'Domaines à vous', value: usage.domains, max: limits.domains },
+    { label: 'Mémoire d’un build', value: formatMb(limits.buildMemoryMb), max: 'au plus' },
     { label: 'Durée d’un build', value: formatNumber(limits.buildTimeoutSec / 60, 0), max: 'min au plus' },
   ]
   return (
@@ -40,7 +41,7 @@ export function ResourceSummary({ me, projects }: { me: Me; projects: Project[] 
             )
           })}
         </div>
-        <dl className="grid grid-cols-2 gap-4 border-t pt-4 md:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-4 border-t pt-4 md:grid-cols-5">
           {counters.map((counter) => (
             <div key={counter.label}>
               <dt className="text-muted-foreground text-xs">{counter.label}</dt>

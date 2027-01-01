@@ -17,6 +17,7 @@ import { installationLogin, moveWebhook, type OwnApp, readOwnApp } from '../git/
 import { reachableFromInternet } from '../git/github-manifest.ts'
 import { overflows } from '../billing/plans.service.ts'
 import { applyLimitsToServers } from '../quotas/apply-limits.ts'
+import { raiseOverrides } from '../quotas/raise-limits.ts'
 import { cancelDeployment } from '../deployments/deployment.service.ts'
 import { getUser, mergeLimits } from '../quotas/quotas.service.ts'
 import { callAgent, isServerOnline } from '../servers/agent-hub.ts'
@@ -29,6 +30,7 @@ import {
   readProjects,
   type Runtime,
   type ServicePlan,
+  shouldRun,
   type Tables,
 } from './snapshot.ts'
 
@@ -293,15 +295,13 @@ async function raiseLimits(userId: string, projects: ProjectPlan[]) {
     imageMb: 8192,
     // Dokploy ne limitait pas les constructions : ce qui s'y construisait doit pouvoir l'être ici.
     sourceMb: 1024,
-    buildMemoryMb: 2048,
+    buildMemoryMb: 4096,
     buildTimeoutSec: 1800,
     queuedDeployments: 10,
   }
   state.limits[userId] ??= user.limit_overrides
   await save()
-  const overrides = { ...user.limit_overrides }
-  for (const [name, value] of Object.entries(wanted) as [keyof typeof wanted, number][])
-    if (value > limits[name]) overrides[name] = value
+  const overrides = raiseOverrides(user.limits, state.limits[userId], user.limit_overrides, wanted)
   await queryMany('UPDATE users SET limit_overrides = $2 WHERE id = $1', [userId, JSON.stringify(overrides)])
 }
 
@@ -425,6 +425,7 @@ async function track(project: ProjectPlan, service: ServicePlan) {
   const old = state.items[service.id]
   // Un service supprimé ici depuis est à reprendre.
   const alive = old?.serviceId && (await queryOne('SELECT 1 FROM services WHERE id = $1', [old.serviceId]))
+  service.running = shouldRun(service, old?.running)
   // Ce qui a été noté à la création reste vrai.
   if (alive) service.notes.push(...old.notes)
   state.items[service.id] = {
@@ -867,6 +868,7 @@ export function switchOver(app: FastifyInstance, options: { force?: boolean }) {
         .filter((plan) => state.items[plan.id]!.status === 'repris')
         .map((plan) => ({ plan, item: state.items[plan.id]! })),
     )
+    for (const { plan, item } of plans) plan.running = shouldRun(plan, item.running)
     const settings = source.tables.webServerSettings![0]
     // Remises à l'offre depuis la reprise, elles empêcheraient les services de démarrer.
     for (const project of source.projects) project.owner = state.choices.owners?.[project.id] ?? project.owner
@@ -902,7 +904,10 @@ export function switchOver(app: FastifyInstance, options: { force?: boolean }) {
       throw error
     }
     for (const { plan, item } of plans.toSorted((a, b) => Number(isBase(b.plan)) - Number(isBase(a.plan)))) {
-      if (!plan.running) continue
+      if (!plan.running) {
+        say(`${plan.name} était arrêté dans Dokploy : laissé à l’arrêt`)
+        continue
+      }
       say(`Démarrage de ${plan.name}`)
       await asOwner(app, item, (nkserv) => startAndWait(nkserv, item.serviceId!, plan.name)).catch((error) => {
         item.error = `ne démarre pas : ${error.message}`

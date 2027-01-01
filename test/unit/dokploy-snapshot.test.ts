@@ -3,7 +3,14 @@ import { createCipheriv, createHmac } from 'node:crypto'
 import { test } from 'node:test'
 import bcrypt from 'bcryptjs'
 import { hashPassword, isForeignHash, verifyPassword } from '../../src/platform/modules/auth/password.ts'
-import { cronHours, projectPeople, readAccounts, readProjects, type Tables } from '../../src/platform/modules/dokploy/snapshot.ts'
+import {
+  cronHours,
+  projectPeople,
+  readAccounts,
+  readProjects,
+  shouldRun,
+  type Tables,
+} from '../../src/platform/modules/dokploy/snapshot.ts'
 
 process.env.NKSERV_AGENT_TOKEN = 'essai'
 const { decryptDokploy, memoryMb } = await import('../../src/agent/runtime/dokploy.ts')
@@ -93,4 +100,11 @@ test('un mot de passe venu de Dokploy est accepté, puis à renouveler', async (
   assert.ok(await verifyPassword('Motdepasse-1234', hash))
   assert.equal(await verifyPassword('autre', hash), false)
   assert.equal(isForeignHash(await hashPassword('Motdepasse-1234')), false)
+})
+
+test('un service tombé dans Dokploy repart ici, un service arrêté exprès reste arrêté', () => {
+  assert.equal(shouldRun({ running: true }, false), true)
+  assert.equal(shouldRun({ running: false, idle: false }, true), true)
+  assert.equal(shouldRun({ running: false, idle: true }, true), false)
+  assert.equal(shouldRun({ running: false, idle: false }, false), false)
 })
