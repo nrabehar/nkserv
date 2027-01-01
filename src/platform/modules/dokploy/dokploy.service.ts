@@ -17,6 +17,7 @@ import { installationLogin, moveWebhook, type OwnApp, readOwnApp } from '../git/
 import { reachableFromInternet } from '../git/github-manifest.ts'
 import { overflows } from '../billing/plans.service.ts'
 import { applyLimitsToServers } from '../quotas/apply-limits.ts'
+import { raiseOverrides } from '../quotas/raise-limits.ts'
 import { cancelDeployment } from '../deployments/deployment.service.ts'
 import { getUser, mergeLimits } from '../quotas/quotas.service.ts'
 import { callAgent, isServerOnline } from '../servers/agent-hub.ts'
@@ -293,15 +294,13 @@ async function raiseLimits(userId: string, projects: ProjectPlan[]) {
     imageMb: 8192,
     // Dokploy ne limitait pas les constructions : ce qui s'y construisait doit pouvoir l'être ici.
     sourceMb: 1024,
-    buildMemoryMb: 2048,
+    buildMemoryMb: 4096,
     buildTimeoutSec: 1800,
     queuedDeployments: 10,
   }
   state.limits[userId] ??= user.limit_overrides
   await save()
-  const overrides = { ...user.limit_overrides }
-  for (const [name, value] of Object.entries(wanted) as [keyof typeof wanted, number][])
-    if (value > limits[name]) overrides[name] = value
+  const overrides = raiseOverrides(user.limits, state.limits[userId], user.limit_overrides, wanted)
   await queryMany('UPDATE users SET limit_overrides = $2 WHERE id = $1', [userId, JSON.stringify(overrides)])
 }
 

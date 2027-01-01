@@ -141,7 +141,7 @@ export const LIMIT_PRESETS: Record<keyof Limits, number[]> = {
   queuedDeployments: [2, 5, 10, 20],
   concurrentBuilds: [1, 2, 4],
   buildCpu: [0.5, 1, 2, 4],
-  buildMemoryMb: [512, 1024, 2048, 4096],
+  buildMemoryMb: [512, 1024, 2048, 4096, 6144, 8192],
   buildTimeoutSec: [300, 600, 900, 1800, 3600],
   sourceMb: [100, 500, 1024, 2048],
   imageMb: [512, 1024, 2048, 4096, 8192],

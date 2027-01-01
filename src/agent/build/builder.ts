@@ -150,7 +150,10 @@ async function runBuildkit(
   )
   if (code === 0) return
   const outOfMemory = code === 137 || (await container.ranOutOfMemory())
-  if (outOfMemory) throw new Error(`Build arrêté : mémoire dépassée (${limits.buildMemoryMb} Mo)`)
+  if (outOfMemory)
+    throw new Error(
+      `Build arrêté : mémoire dépassée (${limits.buildMemoryMb} Mo). Limite « Une construction, Mémoire » du compte ou de son offre`,
+    )
   throw new Error(
     isNetworkFailure(lastError(container.tail)) ? `Construction : ${NETWORK_ERROR}` : 'La construction a échoué, voir le journal',
   )
