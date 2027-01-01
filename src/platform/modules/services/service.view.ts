@@ -1,6 +1,11 @@
+import type { ContainerState } from '../../../shared/types.ts'
 import { type Row } from '../../core/database.ts'
 import { isConfigured } from './service.input.ts'
 import { containersByServer, isServerOnline, latestSamples } from '../servers/agent-hub.ts'
+
+/** Entre deux chutes, il tourne quelques secondes : ce n'est pas « en marche ». */
+export const isLooping = (container: Pick<ContainerState, 'restarts' | 'uptimeSec'>) =>
+  container.restarts > 3 && (container.uptimeSec ?? Infinity) < 30
 
 export function serviceView(service: Row, server?: string) {
   const { composeEnc: _composeEnc, ...publicConfig } = service.config
@@ -18,7 +23,7 @@ export function serviceView(service: Row, server?: string) {
           ? 'en veille'
           : !isServerOnline(server ?? '')
             ? 'serveur injoignable'
-            : live.length && live.every((x) => x.state === 'running')
+            : live.length && live.every((x) => x.state === 'running' && !isLooping(x))
               ? 'en marche'
               : live.some((x) => x.state === 'restarting' || x.restarts > 0)
                 ? 'redémarre en boucle'

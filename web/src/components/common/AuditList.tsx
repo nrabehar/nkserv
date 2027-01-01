@@ -6,15 +6,18 @@ import { byText, choicesOf, type Column, ListView } from './ListView.tsx'
 
 const action = (entry: AuditEntry) => ACTION_LABELS[entry.action] ?? entry.action
 
+/** Un administrateur qui gère un compte : son nom, et le compte concerné. */
+const author = (entry: AuditEntry) => (entry.account ? `${entry.email}, pour ${entry.account}` : entry.email)
+
 export function AuditList({ entries, compact }: { entries: AuditEntry[]; compact?: boolean }) {
   const showsEmail = entries.some((entry) => entry.email !== undefined)
-  const email: Column<AuditEntry> = { header: 'Utilisateur', sort: byText((e) => e.email ?? ''), cell: (e) => e.email }
+  const email: Column<AuditEntry> = { header: 'Utilisateur', sort: byText((e) => e.email ?? ''), cell: author }
   return (
     <ListView
       compact={compact}
       items={entries}
       itemKey={(entry) => String(entry.id)}
-      search={(entry) => `${action(entry)} ${entry.email ?? ''} ${entry.ip ?? ''}`}
+      search={(entry) => `${action(entry)} ${author(entry) ?? ''} ${entry.ip ?? ''}`}
       empty={{ icon: History, title: 'Aucune activité' }}
       filters={[
         {

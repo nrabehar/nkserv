@@ -16,7 +16,7 @@ import {
   dokployStop,
 } from './runtime/dokploy.ts'
 import { importChunk, importDatabase } from './runtime/database-import.ts'
-import { removeNetwork, removeService, restartService, setServiceRunning } from './runtime/containers.ts'
+import { removeNetwork, removeService, restartService, setMemory, setServiceRunning } from './runtime/containers.ts'
 import { applyLimits, cancelDeploy, deploy, finishDeploy, removeDeployment } from './runtime/deploy.ts'
 import { accessLog, cleanup, diskUsage, listInventory, restartProxy } from './runtime/inventory.ts'
 import { followLogs } from './runtime/logs.ts'
@@ -56,6 +56,7 @@ const operations: Record<string, (params: any, context: Context) => Promise<unkn
   cancel: async (params) => cancelDeploy(params.deploymentId),
   finish: finishDeploy,
   setRunning: setServiceRunning,
+  setMemory,
   restart: restartService,
   removeService,
   removeDeployment,

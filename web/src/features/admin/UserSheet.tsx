@@ -14,6 +14,7 @@ import { AccessSection } from './AccessSection.tsx'
 import { SubscriptionEnd } from './SubscriptionEnd.tsx'
 import { LimitFields, readLimits } from './LimitFields.tsx'
 import { resetLimits } from './resetLimits.ts'
+import { UserServices } from './UserServices.tsx'
 
 type Props = { user?: AdminUser; plans: Plan[]; reload: () => Promise<void>; onClose: () => void }
 
@@ -70,6 +71,12 @@ function UserForms({ user, plans, reload, onClose }: Props & { user: AdminUser }
         </SheetDescription>
       </SheetHeader>
       <div className="grid gap-6 px-4 pb-6">
+        {me && !self && (
+          <>
+            <UserServices user={user} />
+            <Separator />
+          </>
+        )}
         <SubscriptionEnd key={user.paidUntil} user={user} reload={reload} />
         <Separator />
         <Form

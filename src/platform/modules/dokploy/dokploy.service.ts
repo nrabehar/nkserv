@@ -807,9 +807,13 @@ async function startAndWait(nkserv: Writer, id: string, name: string) {
     return
   }
   await nkserv.send('POST', `/services/${id}/start`, {})
-  for (let attempt = 0; attempt < 60; attempt++) {
+  // Ses conteneurs ont pu être effacés par le nettoyage de Dokploy : il est alors reconstruit, ce qui prend son temps.
+  const end = Date.now() + 30 * 60_000
+  for (let left = 90; left > 0 && Date.now() < end;) {
     await sleep(1000)
-    if ((await nkserv.send('GET', `/services/${id}`)).state === 'en marche') return
+    const { state: now } = await nkserv.send('GET', `/services/${id}`)
+    if (now === 'en marche') return
+    if (now !== 'déploiement') left--
   }
   throw new Error(`« ${name} » ne démarre pas`)
 }

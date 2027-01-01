@@ -3,6 +3,7 @@ import { sha256 } from '../../core/crypto.ts'
 import { queryOne, type Row } from '../../core/database.ts'
 import { HttpError } from '../../core/errors.ts'
 import { sameOrigin } from '../../core/origin.ts'
+import { isPersonal } from './acting.ts'
 import { readSession, USER_COLUMNS, findSessionUser } from './session.ts'
 
 declare module 'fastify' {
@@ -31,6 +32,8 @@ export async function authenticate(req: FastifyRequest) {
   const user = cookie ? await findSessionUser(cookie) : undefined
   if (!user) throw new HttpError(401, 'Connexion requise')
   if (write && !sameOrigin(req)) throw new HttpError(403, 'Origine refusée')
+  if (user.actor_id && isPersonal(req.routeOptions.url ?? ''))
+    throw new HttpError(403, 'Réservé à la personne : revenez sur votre compte')
   req.user = user
   req.via = 'session'
 }

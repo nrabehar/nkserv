@@ -10,6 +10,8 @@ export type Me = {
   id: string
   email: string
   role: 'admin' | 'user'
+  /** L'administrateur qui gère ce compte en ce moment. */
+  actor: string | null
   plan: string
   /** Prix par mois de l'offre, fin de l'abonnement et son état. */
   price: number
@@ -156,7 +158,7 @@ export type ServiceDetail = ServiceSummary & {
 }
 
 export type ApiToken = { id: string; name: string; scope: 'read' | 'write'; expiresAt: string }
-export type AuditEntry = { id: number; email?: string; action: string; ip: string | null; at: string }
+export type AuditEntry = { id: number; email?: string; account?: string | null; action: string; ip: string | null; at: string }
 export type Plan = { id: string; name: string; price: number; offered: boolean; limits: Limits }
 export type AdminUser = {
   id: string
@@ -172,6 +174,7 @@ export type AdminUser = {
   limits: Limits
   usage: Usage
 }
+export type AdminUserService = { id: string; name: string; project: string; state: string }
 export type Server = {
   id: string
   name: string

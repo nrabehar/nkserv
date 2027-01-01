@@ -6,6 +6,7 @@ import { handle, input, stopAllStreams } from './handlers.ts'
 import { initCgroups } from './runtime/cgroups.ts'
 import { applyEgressRules, createBuildNetwork, egressFiltered } from './runtime/egress.ts'
 import { collectMetrics, setLastSample } from './runtime/metrics.ts'
+import { watchOom } from './runtime/oom-watch.ts'
 import { ensureProxy } from './runtime/proxy.ts'
 import { appCaps } from './runtime/user-caps.ts'
 import { loadProxySettings } from './runtime/proxy-settings.ts'
@@ -45,6 +46,7 @@ async function measure() {
   }
 }
 
+void watchOom()
 setLastSample((samples) => sendSamples({ t: 'samples', samples, containers: [] }))
 setInterval(measure, agentConfig.sampleMs)
 connect(facts, { handle, input, opened: () => void measure(), closed: stopAllStreams })

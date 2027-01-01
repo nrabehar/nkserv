@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { test } from 'node:test'
+import pg from 'pg'
 import { docker, RUN_ID } from '../support/environment.ts'
 import { REPOSITORY_URL } from '../support/git-server.ts'
 import { ApiClient } from '../support/api-client.ts'
@@ -36,6 +37,17 @@ secrets:
   cle: { file: cle.txt }
 `
 const nginx = (text: string) => `server { listen 8080; location / { return 200 '${text}'; } }\n`
+
+/** Ce que la reprise de Dokploy enregistre : la mémoire mesurée, pour un conteneur sans limite écrite. */
+async function setMeasuredMemory(serviceId: string, units: Record<string, number>) {
+  const db = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  await db.connect()
+  await db.query("UPDATE services SET config = config || jsonb_build_object('unitMemoryMb', $2::jsonb) WHERE id = $1", [
+    serviceId,
+    JSON.stringify(units),
+  ])
+  await db.end()
+}
 
 export function composeScenario(stack: Stack) {
   test('déploie un fichier Compose à deux services', async () => {
@@ -92,6 +104,35 @@ export function composeScenario(stack: Stack) {
     assert.equal(refused.status, 400, JSON.stringify(refused.body))
     assert.match(refused.body.error, /absent/)
     await shows('interface')
+    await stack.remove(id)
+  })
+
+  test('donne plus de mémoire à un conteneur repris qui en manque', async () => {
+    // Sage au déploiement, il demande 60 Mo une fois /tmp/go posé, à chaque démarrage.
+    const script =
+      'until [ -f /tmp/go ]; do sleep 1; done; head -c 60m /dev/zero | tail -c 60m > /dev/null || exit 3; sleep 100000'
+    const compose = JSON.stringify({ services: { gourmand: { image: 'alpine:3', command: ['sh', '-c', script] } } })
+    const { id, deployment } = await stack.createService({ kind: 'compose', name: 'gourmand', compose })
+    await stack.waitForEnd(id, deployment)
+    await setMeasuredMemory(id, { gourmand: 48 })
+    await stack.waitForLive(id, await stack.deploy(id))
+    const container = () => docker('ps', '-q', '--filter', `label=nkserv.service=${id}`)
+    const limit = () => Number(docker('inspect', '-f', '{{.HostConfig.Memory}}', container())) / 1048576
+    await waitFor('ancienne version retirée', async () => container().split('\n').length === 1)
+    assert.equal(limit(), 48)
+    docker('exec', container(), 'touch', '/tmp/go')
+    try {
+      await waitFor('limite doublée', async () => limit() === 96, 100_000)
+    } catch (error) {
+      const { usage, limits, notifications } = await stack.demo.expect('GET', '/api/me')
+      console.log('# mémoire :', usage.memory_mb, limits.memoryMb, JSON.stringify(notifications.slice(0, 5)))
+      console.log('#', docker('inspect', '-f', '{{json .State}} {{.RestartCount}}', container()))
+      throw error
+    }
+    await waitFor('de nouveau en marche', async () => (await stack.service(id)).state === 'en marche', 60_000)
+    await waitFor('limite enregistrée', async () => (await stack.service(id)).config.unitMemoryMb.gourmand === 96)
+    await stack.waitForLive(id, await stack.deploy(id))
+    await waitFor('limite gardée', async () => container().split('\n').length === 1 && limit() === 96)
     await stack.remove(id)
   })
 }

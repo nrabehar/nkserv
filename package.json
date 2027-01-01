@@ -1,6 +1,6 @@
 {
   "name": "nkserv",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "repository": "https://github.com/nrabehar/nkserv.git",
   "private": true,
   "type": "module",

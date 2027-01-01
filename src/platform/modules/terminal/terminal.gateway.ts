@@ -7,7 +7,10 @@ import { findSessionUser, readSession } from '../auth/session.ts'
 import { askAgent, callAgent } from '../servers/agent-hub.ts'
 import { getServerId } from '../services/service.helpers.ts'
 
-export const terminalTickets = new Map<string, { user: string; service: string; unit?: string; session: string; until: number }>()
+export const terminalTickets = new Map<
+  string,
+  { user: string; actor?: string; service: string; unit?: string; session: string; until: number }
+>()
 
 export const openTerminals = new Map<string, number>()
 
@@ -54,8 +57,9 @@ export async function handleTerminal(ws: any, req: FastifyRequest) {
       clearTimeout(first)
       const service = await findShared('services', ticket.service, user, 'developer')
       server = await getServerId(service)
-      await queryMany('INSERT INTO audit_log(user_id, action, target, ip) VALUES ($1,$2,$3,$4)', [
-        user,
+      await queryMany('INSERT INTO audit_log(user_id, account_id, action, target, ip) VALUES ($1,$2,$3,$4,$5)', [
+        ticket.actor ?? user,
+        ticket.actor ? user : null,
         'terminal.ouvrir',
         service.id,
         req.ip,
@@ -71,17 +75,18 @@ export async function handleTerminal(ws: any, req: FastifyRequest) {
       const id = call.id
       ws.on('close', () => {
         void askAgent(server, 'stopStream', { id }).catch(() => {})
-        void queryMany('INSERT INTO audit_log(user_id, action, target, ip) VALUES ($1,$2,$3,$4)', [
-          user,
+        void queryMany('INSERT INTO audit_log(user_id, account_id, action, target, ip) VALUES ($1,$2,$3,$4,$5)', [
+          ticket.actor ?? user,
+          ticket.actor ? user : null,
           'terminal.fermer',
           service.id,
           req.ip,
         ])
       })
-      // La déconnexion, la suspension ou le retrait du projet ferme aussi le terminal.
+      // La déconnexion, le retour d'un administrateur sur son compte, la suspension ou le retrait du projet ferme aussi le terminal.
       check = setInterval(async () => {
         const account = await findSessionUser(ticket.session).catch(() => undefined)
-        if (!account || account.status !== 'active') return ws.close(4001, 'session terminée')
+        if (!account || account.id !== user || account.status !== 'active') return ws.close(4001, 'session terminée')
         await findShared('services', ticket.service, user, 'developer').catch(() => ws.close(4001, 'accès retiré'))
       }, 30_000)
       touch()

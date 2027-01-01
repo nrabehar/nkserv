@@ -28,6 +28,8 @@ export type ServiceConfig = {
   volumeSizeMb?: number
   /** Mémoire mesurée dans Dokploy, pour les conteneurs sans limite écrite. */
   unitMemoryMb?: Record<string, number>
+  /** Dernier manque de mémoire traité, par conteneur. */
+  oomSeen?: Record<string, string>
   webUnit?: string
 }
 

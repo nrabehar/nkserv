@@ -111,6 +111,14 @@ export async function setServiceRunning(params: { serviceId: string; run: boolea
   if (params.run && containers[0]) await appCaps.reapply(containers[0].Labels['nkserv.user'])
 }
 
+/** Sans redémarrage : la nouvelle limite vaut tout de suite. */
+export async function setMemory(params: { serviceId: string; deploymentId: string; unit: string; memoryMb: number }) {
+  const bytes = params.memoryMb * 1048576
+  for (const container of await versionContainers(params.serviceId, params.deploymentId))
+    if (container.Labels['nkserv.unit'] === params.unit)
+      await dockerApi('POST', `/containers/${container.Id}/update`, { Memory: bytes, MemorySwap: bytes })
+}
+
 export async function restartService(params: { serviceId: string; deploymentId?: string }) {
   assertNotRestoring(params.serviceId)
   for (const container of await versionContainers(params.serviceId, params.deploymentId))

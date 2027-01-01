@@ -7,6 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { href, useRoute } from '@/hooks/useRoute'
 import { runAction } from '@/lib/feedback'
+import { ActingBanner } from './ActingBanner.tsx'
 import { AppSidebar } from './AppSidebar.tsx'
 import { HeaderTarget } from './HeaderSlot.tsx'
 import { CommandMenu } from './CommandMenu.tsx'
@@ -48,6 +49,7 @@ export function AppShell({ me, onChange, onLogout, children }: Props) {
   const wide = page === 'projet' || page === 'service'
   return (
     <div className="bg-sidebar text-foreground flex h-dvh flex-col overflow-hidden">
+      {me.actor && <ActingBanner me={me} />}
       <header className="flex h-14 flex-none items-center gap-3 px-4 md:pr-6">
         <button
           type="button"

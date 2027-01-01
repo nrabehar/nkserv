@@ -137,6 +137,14 @@ ne protègent pas d'une panne de disque.
 Les sauvegardes des utilisateurs restent aussi sur le même serveur que leurs données, sauf s'ils règlent un stockage
 externe dans leur page Intégrations.
 
+## Gérer le compte de quelqu'un
+
+Administration, Utilisateurs, **Gérer** : ses services et leur état. En ouvrir un, ou **Gérer ce compte**, fait passer
+l'administrateur sur ce compte : il déploie, règle, arrête et lit les journaux, avec les limites de ce compte, et voit
+ses variables. Un bandeau le rappelle sur chaque page et ramène à son propre compte. Le mot de passe, la double
+authentification, les appareils et les jetons de la personne restent hors de portée. Elle voit dans son activité ce qui
+a été fait, et par qui.
+
 ## Désinstaller
 
 ```sh

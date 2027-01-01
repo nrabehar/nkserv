@@ -17,9 +17,11 @@ import { applyLimitsToServers } from '../quotas/apply-limits.ts'
 import { getUsage, LIMIT_KEYS, mergeLimits } from '../quotas/quotas.service.ts'
 import { resetLimits } from '../quotas/reset-limits.ts'
 import { config } from '../../core/config.ts'
+import { readSession } from '../auth/session.ts'
 import { isServerOnline } from '../servers/agent-hub.ts'
 import { appsDomainOf, LOCAL_SERVER } from '../servers/apps-domain.ts'
 import { serverWarnings } from '../servers/server-warnings.ts'
+import { serviceView } from '../services/service.view.ts'
 
 export async function adminRoutes(app: FastifyInstance) {
   app.addHook('preHandler', async (req) => {
@@ -63,7 +65,7 @@ export async function adminRoutes(app: FastifyInstance) {
       testMachine: String(server.info.os ?? '').includes('Docker Desktop'),
     })),
     audit: await queryMany(
-      'SELECT a.id, u.email, a.action, a.target, a.ip, a.at FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 100',
+      'SELECT a.id, u.email, o.email AS account, a.action, a.target, a.ip, a.at FROM audit_log a LEFT JOIN users u ON u.id = a.user_id LEFT JOIN users o ON o.id = a.account_id ORDER BY a.id DESC LIMIT 100',
     ),
   }))
 
@@ -142,6 +144,37 @@ export async function adminRoutes(app: FastifyInstance) {
   })
 
   // Sans `ids`, tous les comptes.
+  app.get<ApiRequest>('/api/admin/users/:id/services', async (req) => {
+    if (!UUID_TEXT.test(req.params.id)) badRequest('Utilisateur introuvable')
+    const services = await queryMany(
+      `SELECT s.*, p.name AS project, p.server_id,
+         EXISTS(SELECT 1 FROM deployments d WHERE d.service_id = s.id AND d.status IN ('queued','building','deploying')) AS busy
+       FROM services s JOIN projects p ON p.id = s.project_id WHERE s.user_id = $1 ORDER BY p.name, s.name`,
+      [req.params.id],
+    )
+    return services.map((service) => {
+      const { id, name, state } = serviceView(service, service.server_id)
+      return { id, name, state, project: service.project }
+    })
+  })
+
+  /** La session passe sur ce compte : tout se règle comme si la personne le faisait, sauf son accès. */
+  app.post<ApiRequest>('/api/admin/users/:id/act', async (req) => {
+    const user =
+      (UUID_TEXT.test(req.params.id) &&
+        (await queryOne('SELECT id FROM users WHERE id = $1 AND deleted_at IS NULL', [req.params.id]))) ||
+      badRequest('Utilisateur introuvable')
+    if (user.id === req.user.id) badRequest('C’est déjà votre compte')
+    await queryMany('UPDATE sessions SET acting_as = $2 WHERE token_hash = $1', [sha256(readSession(req)!), user.id])
+    await queryMany("INSERT INTO audit_log(user_id, account_id, action, target, ip) VALUES ($1,$2,'admin.compte.gerer',$3,$4)", [
+      req.user.id,
+      user.id,
+      user.id,
+      req.ip,
+    ])
+    return { ok: true }
+  })
+
   app.post<ApiRequest>('/api/admin/limits/reset', async (req) => {
     if (dokployBusy()) throw new HttpError(409, 'La reprise de Dokploy est en cours : réessayez quand elle est finie')
     const { ids } = req.body ?? {}
