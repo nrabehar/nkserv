@@ -26,6 +26,8 @@ export type AccountPlan = {
 export type ServicePlan = Plan & {
   /** Il tournait dans Dokploy : il doit tourner ici aussi. */
   running: boolean
+  /** Arrêté par quelqu'un dans Dokploy, et non tombé tout seul. */
+  idle?: boolean
   autoDeploy: boolean
   /** Base reprise avec son image et ses fichiers : la copie n'est sûre qu'une fois la base arrêtée. */
   cold?: boolean
@@ -35,6 +37,10 @@ export type ServicePlan = Plan & {
   unitMemoryMb?: Record<string, number>
   backup?: { everyHours: number; keep: number; destinationId?: string }
 }
+/** Tombé depuis, par exemple relancé avant sa base après un retour à Dokploy, un service doit quand même tourner ici. */
+export const shouldRun = (plan: Pick<ServicePlan, 'running' | 'idle'>, ranBefore?: boolean) =>
+  plan.running || (!!ranBefore && !plan.idle)
+
 export type EnvironmentPlan = { id: string; name: string; isDefault: boolean; services: ServicePlan[] }
 export type ProjectPlan = {
   id: string
@@ -211,6 +217,7 @@ export function readProjects(tables: Tables, runtime: Runtime): ProjectPlan[] {
         services.push({
           ...plan,
           running: !!now?.running,
+          idle: (row.composeStatus ?? row.applicationStatus) === 'idle',
           autoDeploy: row.autoDeploy !== false,
           backup: backupOf(tables, key, row[key]),
           ...(plan.project
