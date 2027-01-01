@@ -108,6 +108,8 @@ export type ContainerState = {
   unit: string
   state: string
   oomKilled: boolean
+  /** Dernier manque de mémoire, même suivi d'un redémarrage. */
+  oomAt?: number
   exitCode: number
   restarts: number
   /** Depuis quand il tourne ; 0 s'il est arrêté. */

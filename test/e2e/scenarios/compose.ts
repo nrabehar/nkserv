@@ -108,7 +108,10 @@ export function composeScenario(stack: Stack) {
   })
 
   test('donne plus de mémoire à un conteneur repris qui en manque', async () => {
-    const compose = 'services:\n  gourmand:\n    image: alpine:3\n    command: ["sleep", "100000"]\n'
+    // Sage au déploiement, il demande 60 Mo une fois /tmp/go posé, à chaque démarrage.
+    const script =
+      'until [ -f /tmp/go ]; do sleep 1; done; head -c 60m /dev/zero | tail -c 60m > /dev/null || exit 3; sleep 100000'
+    const compose = JSON.stringify({ services: { gourmand: { image: 'alpine:3', command: ['sh', '-c', script] } } })
     const { id, deployment } = await stack.createService({ kind: 'compose', name: 'gourmand', compose })
     await stack.waitForEnd(id, deployment)
     await setMeasuredMemory(id, { gourmand: 48 })
@@ -117,8 +120,16 @@ export function composeScenario(stack: Stack) {
     const limit = () => Number(docker('inspect', '-f', '{{.HostConfig.Memory}}', container())) / 1048576
     await waitFor('ancienne version retirée', async () => container().split('\n').length === 1)
     assert.equal(limit(), 48)
-    docker('exec', container(), 'sh', '-c', 'head -c 80m /dev/zero | tail -c 80m > /dev/null || true')
-    await waitFor('limite doublée', async () => limit() === 96, 60_000)
+    docker('exec', container(), 'touch', '/tmp/go')
+    try {
+      await waitFor('limite doublée', async () => limit() === 96, 100_000)
+    } catch (error) {
+      const { usage, limits, notifications } = await stack.demo.expect('GET', '/api/me')
+      console.log('# mémoire :', usage.memory_mb, limits.memoryMb, JSON.stringify(notifications.slice(0, 5)))
+      console.log('#', docker('inspect', '-f', '{{json .State}} {{.RestartCount}}', container()))
+      throw error
+    }
+    await waitFor('de nouveau en marche', async () => (await stack.service(id)).state === 'en marche', 60_000)
     await waitFor('limite enregistrée', async () => (await stack.service(id)).config.unitMemoryMb.gourmand === 96)
     await stack.waitForLive(id, await stack.deploy(id))
     await waitFor('limite gardée', async () => container().split('\n').length === 1 && limit() === 96)

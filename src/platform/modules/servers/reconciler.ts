@@ -64,7 +64,7 @@ export async function reconcileServer(serverId: string) {
     for (const { id } of leftovers)
       await act(`échec:${id}`, () => askAgent(serverId, 'removeDeployment', { serviceId: service.id, deploymentId: id }))
     if (leftovers.length || !service.current_deployment) continue
-    const starved = real.filter((c) => c.deploymentId === service.current_deployment && c.oomKilled)
+    const starved = real.filter((c) => c.deploymentId === service.current_deployment && c.oomAt)
     if (service.desired === 'running' && starved.length)
       await act(`mémoire:${service.id}`, () => raiseMemory(serverId, service, starved))
     if (old.length) await act(`ancien:${service.id}`, () => retireForgotten(service))

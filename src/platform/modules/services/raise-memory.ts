@@ -24,8 +24,8 @@ function measured(service: Row, units: { name: string; memoryMb: number; once?: 
 
 /** Chaque manque de mémoire n'est traité qu'une fois, même après un redémarrage de la plateforme. */
 export async function raiseMemory(serverId: string, service: Row, containers: ContainerState[]) {
-  const mark = (container: ContainerState) => `${container.id.slice(0, 12)}:${container.restarts}`
-  const short = containers.filter((c) => c.oomKilled && service.config.oomSeen?.[c.unit] !== mark(c))
+  const mark = (container: ContainerState) => `${container.id.slice(0, 12)}:${container.oomAt}`
+  const short = containers.filter((c) => c.oomAt && service.config.oomSeen?.[c.unit] !== mark(c))
   if (service.kind !== 'compose' || !service.config.unitMemoryMb || !short.length) return
   const { units } = storedUnits(service)
   for (const container of short) {
