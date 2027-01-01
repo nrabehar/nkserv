@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs'
 import { hashPassword, isForeignHash, verifyPassword } from '../../src/platform/modules/auth/password.ts'
 import {
   cronHours,
+  currentError,
   projectPeople,
   readAccounts,
   readProjects,
@@ -107,4 +108,14 @@ test('un service tombé dans Dokploy repart ici, un service arrêté exprès res
   assert.equal(shouldRun({ running: false, idle: false }, true), true)
   assert.equal(shouldRun({ running: false, idle: true }, true), false)
   assert.equal(shouldRun({ running: false, idle: false }, false), false)
+})
+
+test('la page de reprise montre l’état du moment, pas celui de la bascule', () => {
+  assert.equal(currentError('ne démarre pas', 'en marche'), undefined)
+  assert.equal(currentError(undefined, 'redémarre en boucle'), 'redémarre en boucle')
+  // Pendant un déploiement ou une coupure de l'agent, rien n'est encore sûr.
+  for (const now of ['déploiement', 'serveur injoignable', 'inconnu', 'arrêté']) {
+    assert.equal(currentError('ne démarre pas', now), 'ne démarre pas')
+    assert.equal(currentError(undefined, now), undefined)
+  }
 })

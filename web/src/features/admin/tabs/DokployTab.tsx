@@ -1,4 +1,4 @@
-import { ArrowRightLeft, CircleAlert, CircleCheck, CircleDashed, Download, Square, Undo2 } from 'lucide-react'
+import { ArrowRightLeft, CircleAlert, CircleCheck, CircleDashed, Download, Square, Undo2, Wrench } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '@/api/client'
 import { confirm } from '@/components/common/confirm'
@@ -133,6 +133,7 @@ function NextStep({ state, send }: { state: State; send: Send }) {
       </Alert>
     )
   const behind = state.items.filter((item) => item.status !== 'repris' || item.error)
+  const broken = state.items.filter((item) => item.status === 'repris' && item.error)
   const back = async () => {
     const accepted = await confirm({
       title: 'Revenir à Dokploy ?',
@@ -148,13 +149,22 @@ function NextStep({ state, send }: { state: State; send: Send }) {
   if (state.phase === 'basculé')
     return (
       <Panel
-        title="nkserv sert vos sites"
-        description="Dokploy est arrêté, intact. Vérifiez vos sites avant de le supprimer."
+        title={broken.length ? `${broken.length} service(s) en panne` : 'nkserv sert vos sites'}
+        description={
+          broken.length
+            ? `${broken.map((item) => item.name).join(', ')} : nkserv les reconstruit et les relance, quel que soit leur propriétaire.`
+            : 'Dokploy est arrêté, intact. Vérifiez vos sites avant de le supprimer.'
+        }
         footer={
           <>
             <Button variant="outline" onClick={back}>
               <Undo2 /> Revenir à Dokploy
             </Button>
+            {broken.length > 0 && (
+              <Button onClick={() => void send('reparation')}>
+                <Wrench /> Réparer
+              </Button>
+            )}
             <DialogButton label="Supprimer Dokploy" title="Supprimer Dokploy" variant="destructive" size="default">
               {(close) => <RemoveForm behind={behind} send={send} done={close} />}
             </DialogButton>

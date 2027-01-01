@@ -475,6 +475,19 @@ const last = (value) => {
 last('un')
 assert.equal((await step('bascule')).phase, 'basculé')
 await check('un', 5001)
+
+say('Un service tombé après la bascule se voit et se répare depuis l’administration')
+const taken = (await nkserv('GET', '/admin/dokploy')).items
+const serviceOf = (name) => taken.find((item) => item.name === name).serviceId
+const broken = async () => (await nkserv('GET', '/admin/dokploy')).items.find((item) => item.name === 'collecteur').error
+assert.equal(await broken(), undefined)
+await nkserv('POST', `/services/${serviceOf('coffre')}/stop`, {})
+docker(['restart', '-t', '1', own('collecteur')])
+await until('panne affichée', broken, 120)
+await nkserv('POST', `/services/${serviceOf('coffre')}/start`, {})
+await until('base revenue', () => own('coffre-base'), 60)
+await step('reparation')
+await until('collecteur réparé', () => shell(own('collecteur'), 'cat /tmp/lu').trim().startsWith('7'), 90)
 const { kept } = await nkserv('POST', '/admin/limits/reset', {})
 for (const { email, overrides } of (await nkserv('GET', '/admin')).users) {
   const over = kept.find((entry) => entry.email === email)?.over
