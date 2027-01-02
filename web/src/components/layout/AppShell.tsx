@@ -2,6 +2,7 @@ import { Ban, CalendarClock, Menu } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { api } from '@/api/client'
 import type { Me } from '@/api/types'
+import { Logo, LogoSymbol } from '@/components/common/Logo'
 import { TabBar } from '@/components/common/Tabs'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
@@ -25,11 +26,8 @@ const VIEWS = [
 ]
 
 const Brand = ({ collapsed }: { collapsed?: boolean }) => (
-  <a href={href()} aria-label="nkserv, accueil" className="flex items-center gap-2 font-semibold tracking-tight">
-    <span className="bg-primary text-primary-foreground grid size-8 flex-none place-items-center rounded-lg font-mono text-sm">
-      nk
-    </span>
-    {!collapsed && 'nkserv'}
+  <a href={href()} aria-label="nkserv, accueil" className="flex h-8 items-center">
+    {collapsed ? <LogoSymbol className="mx-1 size-6" /> : <Logo className="h-6 w-auto" />}
   </a>
 )
 
