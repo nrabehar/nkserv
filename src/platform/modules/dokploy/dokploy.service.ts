@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { rewrite, rewriteEnv, type Target } from '../../../../cli/dokploy/convert.ts'
 import { addExtras, type Writer } from '../../../../cli/dokploy/migrate.ts'
+import type { Limits } from '../../../shared/types.ts'
 import { config } from '../../core/config.ts'
 import { decrypt, encrypt, randomToken, sha256 } from '../../core/crypto.ts'
 import { queryMany, queryOne, type Row, transaction } from '../../core/database.ts'
@@ -23,6 +24,7 @@ import { getUser, mergeLimits } from '../quotas/quotas.service.ts'
 import { callAgent, isServerOnline } from '../servers/agent-hub.ts'
 import { LOCAL_SERVER } from '../servers/apps-domain.ts'
 import { configureProxy, setProxy } from '../settings/address.service.ts'
+import { serviceView } from '../services/service.view.ts'
 import {
   type AccountPlan,
   type ProjectPlan,
@@ -30,6 +32,7 @@ import {
   readProjects,
   type Runtime,
   type ServicePlan,
+  currentError,
   shouldRun,
   type Tables,
 } from './snapshot.ts'
@@ -86,6 +89,7 @@ function fresh(): State {
 export const dokployBusy = () => !!job?.running
 
 const PREPARE = 'Reprise'
+const REPAIR = 'Réparation'
 const checkStop = () => {
   if (job?.stopping) throw new Error('Arrêtée à votre demande. « Réessayer » continue où elle en était.')
 }
@@ -156,6 +160,7 @@ const servicesOf = (project: ProjectPlan) => project.environments.flatMap((envir
 /** Lecture seule : rien n'est créé, ni dans Dokploy ni ici. */
 export async function overview() {
   const source = await agent<{ present: boolean; readable: boolean; stopped: boolean }>('dokployState')
+  if (!job?.running) await refreshErrors()
   return {
     ...source,
     phase: state.phase,
@@ -167,6 +172,26 @@ export async function overview() {
     journal: journal.slice(-60),
     interfaceUrl: config.publicUrl,
   }
+}
+
+/** L'état d'aujourd'hui, pas celui de la bascule : un service réparé ou tombé depuis se voit ici. */
+async function refreshErrors() {
+  if (state.phase !== 'basculé') return
+  const items = Object.values(state.items).filter((item) => item.status === 'repris' && item.serviceId)
+  const services = await queryMany(
+    `SELECT s.*, p.server_id, EXISTS (SELECT 1 FROM deployments d WHERE d.service_id = s.id AND d.status IN ('queued','building','deploying')) AS busy
+    FROM services s JOIN projects p ON p.id = s.project_id WHERE s.id = ANY($1)`,
+    [items.map((item) => item.serviceId)],
+  )
+  let changed = false
+  for (const item of items) {
+    const service = services.find((entry) => entry.id === item.serviceId)
+    if (!service) continue
+    const error = currentError(item.error, serviceView(service, service.server_id).state)
+    changed ||= error !== item.error
+    item.error = error
+  }
+  if (changed) await save()
 }
 
 export async function analyse() {
@@ -285,20 +310,23 @@ async function raiseLimits(userId: string, projects: ProjectPlan[]) {
     'SELECT count(*)::int AS services, coalesce(sum(memory_mb), 0)::int AS memory FROM services WHERE user_id = $1',
     [userId],
   ))!
-  const wanted = {
+  await widen(userId, {
     services: own.services + services.length + 5,
     domains: limits.domains + sum((service) => service.domains.length),
     memoryMb: own.memory + Math.ceil(sum(memory) * 1.25),
     cpu: Math.max(...services.map((service) => service.body.cpu ?? 1)),
     // Les données, autant pour leurs sauvegardes, et une image par application.
     diskMb: sum(disk) * 2 + services.length * 4096,
-    imageMb: 8192,
-    // Dokploy ne limitait pas les constructions : ce qui s'y construisait doit pouvoir l'être ici.
-    sourceMb: 1024,
-    buildMemoryMb: 4096,
-    buildTimeoutSec: 1800,
-    queuedDeployments: 10,
-  }
+    ...BUILD,
+  })
+}
+
+/** Dokploy ne limitait pas les constructions : ce qui s'y construisait doit pouvoir l'être ici. */
+const BUILD = { imageMb: 8192, sourceMb: 1024, buildMemoryMb: 4096, buildTimeoutSec: 1800, queuedDeployments: 10 }
+
+/** Élargit un compte ; « restoreLimits » le remet ensuite à son offre. */
+async function widen(userId: string, wanted: Partial<Record<keyof Limits, number>>) {
+  const user = await getUser(userId)
   state.limits[userId] ??= user.limit_overrides
   await save()
   const overrides = raiseOverrides(user.limits, state.limits[userId], user.limit_overrides, wanted)
@@ -933,6 +961,39 @@ export function switchOver(app: FastifyInstance, options: { force?: boolean }) {
   })
 }
 
+/** Redéploie ce qui est en panne, au nom de son propriétaire : rien à ouvrir, aucun compte à changer. */
+export function repair(app: FastifyInstance) {
+  if (state.phase !== 'basculé') badRequest('Basculez d’abord vers nkserv')
+  const broken = Object.values(state.items).filter((item) => item.status === 'repris' && item.serviceId && item.error)
+  if (!broken.length) badRequest('Aucun service en panne')
+  launch(REPAIR, async () => {
+    for (const item of broken) {
+      say(`Réparation de ${item.name}`)
+      await asOwner(app, item, async (nkserv) => {
+        const { user_id: owner } = (await queryOne('SELECT user_id FROM services WHERE id = $1', [item.serviceId]))!
+        await widen(owner, BUILD)
+        await nkserv.send('POST', `/services/${item.serviceId}/deploy`, {})
+        const { status, error } = await waitDeployment(nkserv, item.serviceId!)
+        if (status !== 'live') throw new Error(error ?? status)
+        await startAndWait(nkserv, item.serviceId!, item.name)
+      }).then(
+        () => {
+          item.error = undefined
+          say(`${item.name} est en marche`)
+        },
+        (error) => {
+          item.error = `ne démarre pas : ${error.message}`
+          say(`${item.name} : ${error.message}`)
+        },
+      )
+      await save()
+    }
+    await restoreLimits().catch((error) => say(`Limites non remises à l’offre : ${error.message}`))
+    const down = broken.filter((item) => item.error).length
+    say(down ? `${down} service(s) ne démarrent toujours pas` : 'Tout est réparé')
+  })
+}
+
 async function asOwner<T>(app: FastifyInstance, item: Item, work: (nkserv: Writer) => Promise<T>) {
   const service = await queryOne('SELECT user_id FROM services WHERE id = $1', [item.serviceId])
   if (!service) throw new Error('supprimé dans nkserv')
@@ -1030,11 +1091,7 @@ async function restore(app: FastifyInstance, items: Item[]) {
 export async function removeDokploy(app: FastifyInstance, options: { erase: boolean; force: boolean }) {
   if (state.phase !== 'basculé') badRequest('Basculez d’abord vers nkserv')
   const items = Object.values(state.items)
-  // Réparé depuis la bascule : ce n'est plus une panne.
-  for (const item of items.filter((entry) => entry.status === 'repris' && entry.error))
-    await asOwner(app, item, async (nkserv) => {
-      if ((await nkserv.send('GET', `/services/${item.serviceId}`)).state === 'en marche') item.error = undefined
-    }).catch(() => {})
+  await refreshErrors()
   const lost = items.filter((item) => item.status !== 'repris' || item.error)
   if (lost.length && !options.force)
     throw new HttpError(409, `Pas repris ou en panne : ${lost.map((item) => item.name).join(', ')}`)

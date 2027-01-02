@@ -345,3 +345,9 @@ function warnAcrossProjects(projects: ProjectPlan[]) {
         )
   }
 }
+
+/** Ce qu'il faut dire d'un service repris, d'après son état du moment. Un état passager garde ce qui était su. */
+export function currentError(known: string | undefined, now: string): string | undefined {
+  if (now === 'en marche' || now === 'en veille') return undefined
+  return now === 'redémarre en boucle' ? now : known
+}

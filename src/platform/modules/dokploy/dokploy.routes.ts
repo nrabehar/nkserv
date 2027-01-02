@@ -3,7 +3,7 @@ import { HttpError } from '../../core/errors.ts'
 import type { ApiRequest } from '../../core/http.ts'
 import { badRequest } from '../../core/validation.ts'
 import { audit } from '../audit/audit.service.ts'
-import { analyse, goBack, overview, prepare, removeDokploy, stopPrepare, switchOver } from './dokploy.service.ts'
+import { analyse, goBack, overview, prepare, removeDokploy, repair, stopPrepare, switchOver } from './dokploy.service.ts'
 
 const texts = (value: unknown) => (Array.isArray(value) ? value.map(String) : [])
 
@@ -35,6 +35,12 @@ export async function dokployRoutes(app: FastifyInstance) {
   app.post<ApiRequest>('/api/admin/dokploy/bascule', async (req) => {
     switchOver(app, { force: req.body?.force === true })
     await audit(req, 'dokploy.basculer')
+    return { ok: true }
+  })
+
+  app.post<ApiRequest>('/api/admin/dokploy/reparation', async (req) => {
+    repair(app)
+    await audit(req, 'dokploy.reparer')
     return { ok: true }
   })
 
